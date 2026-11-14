@@ -11,4 +11,11 @@
 /* Bật clock GPIOB + AFIO + CAN1, remap CAN1 ra PB8 (RX) / PB9 (TX), cấu hình 2 chân */
 void can_port_init(void);
 
+/* Bật IRQ "FIFO0 có khung" của CAN1 ở NVIC (bật FMPIE0 trong CAN1->IER là việc của Can.c).
+ * Riêng chip vì tên IRQn khác nhau, dù cùng số IRQ 20:
+ *   - F103: USB_LP_CAN1_RX0_IRQn — F103 dùng chung 1 vector cho USB (ưu tiên thấp) và CAN1 RX0,
+ *     vì USB và CAN dùng chung vùng SRAM 512 byte nên không bao giờ chạy cùng lúc
+ *   - F407: CAN1_RX0_IRQn — F4 có USB OTG riêng, CAN1 RX0 có vector riêng */
+void can_port_enable_rx_irq(void);
+
 #endif /* CAN_PORT_H */

@@ -27,3 +27,10 @@ void can_port_init(void)
     GPIOD->AFR[0] &= ~((0xFU << (4U * CAN1_RX_PIN)) | (0xFU << (4U * CAN1_TX_PIN)));
     GPIOD->AFR[0] |=  ((GPIO_AF9_CAN1 << (4U * CAN1_RX_PIN)) | (GPIO_AF9_CAN1 << (4U * CAN1_TX_PIN)));
 }
+
+/* F407 có vector riêng cho CAN1 RX0 (IRQ 20). Trampoline không tự bật NVIC cho ISR2
+ * không phải EXTI, nên phải gọi hàm này trước StartOS (xem CLAUDE.md mục 3) */
+void can_port_enable_rx_irq(void)
+{
+    NVIC_EnableIRQ(CAN1_RX0_IRQn);
+}

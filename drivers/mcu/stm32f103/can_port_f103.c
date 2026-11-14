@@ -20,3 +20,9 @@ void can_port_init(void)
     GPIOB->CRH |= (0x8U << 0) | (0xBU << 4);
     GPIOB->ODR |= (1U << 8);                                   /* pull-up cho PB8 */
 }
+
+/* IRQ 20 của F103 dùng chung cho USB (ưu tiên thấp) và CAN1 RX0, nên tên là USB_LP_CAN1_RX0_IRQn */
+void can_port_enable_rx_irq(void)
+{
+    NVIC_EnableIRQ(USB_LP_CAN1_RX0_IRQn);
+}
