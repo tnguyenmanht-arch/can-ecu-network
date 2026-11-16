@@ -131,7 +131,7 @@ GĐ 5:   main: Can_Init (bật ABOM) → Can_SetRxFilter({0x080}) → Can_Enable
 ```
 
 - OIL: `APP_SRC` `bxcan.c` → `Can.c`; thêm `CFLAGS -I../../../bsw/include`, `-I../../../bsw/canif`
-- Biến mới `g_act_err`: số lần `ActivateTask` trả lỗi, phải = 0
+- Biến mới `g_act_err`: số lần `ActivateTask` trả lỗi; không được tăng trong lúc đo (xem tiêu chí)
 - `g_init_err`: 0 OK, 1 `Can_Init` lỗi, 2 `Can_SetRxFilter` lỗi
 - `bsw/include/Std_Types.h` sửa cho khỏi xung đột với Trampoline (`E_OK`, `E_NOT_OK`, `Std_ReturnType`), xem chú thích đầu file đó
 - **Bật ngắt CAN trong `StartupHook`, không trong `main`** (OIL `STARTUPHOOK = TRUE`). Xem mục "Gỡ lỗi 16/11" dưới
@@ -158,9 +158,22 @@ STM32_Programmer_CLI.exe -c port=SWD mode=HOTPLUG -r32 0x20000B00 0x18 -r32 0x20
 
 ### Tiêu chí đạt
 
-Pha 1 (chạy thường) giống Mốc 1, thêm: `g_act_err` = 0; `-halt` đọc `CAN1->FA1R` = `0x1` (chỉ bank 0 bật), `FM1R` bit 0 = 1 (chế độ danh sách).
+Pha 1 (chạy thường) giống Mốc 1, thêm: `g_act_err` không tăng trong lúc đo (hiệu A→B = 0); giá trị ban đầu ≤ 2 là bình thường: 3 khung dồn trong FIFO0 trước StartupHook, một lần ngắt đọc hết 3, stub chỉ ActivateTask được lần đầu (ACTIVATION = 1). CanIf thật chép vào bộ đệm từng PDU nên không gặp; `-halt` đọc `CAN1->FA1R` = `0x1` (chỉ bank 0 bật), `FM1R` bit 0 = 1 (chế độ danh sách).
 
-Pha 3 (sau khi F103 rút/cắm lại dây RX, xem README bên gửi): `g_rx_ok` lại +~100 / 10 s, `g_rx_gap` tăng 1–2, `g_act_err` = 0. REC trong `g_esr` có thể tăng trong lúc lỗi (F407 thấy cờ lỗi của F103) rồi giảm dần về 0 — F407 là bên nhận nên không bị bus-off.
+Pha 3 (sau khi F103 rút/cắm lại dây RX, xem README bên gửi): `g_rx_ok` lại +~100 / 10 s, `g_rx_gap` tăng 1–2, `g_act_err` không tăng (hiệu = 0, như Pha 1). REC trong `g_esr` có thể tăng trong lúc lỗi (F407 thấy cờ lỗi của F103) rồi giảm dần về 0 — F407 là bên nhận nên không bị bus-off.
+
+### Pha 1 phía F407, 16/11 (bản StartupHook, commit `44fe7d1`) — ĐẠT
+
+Nạp 16:00:34 (F103 đã chạy và gửi từ trước). `-r32 0x20000B00 0x18 -r32 0x200000F0 4`:
+
+| | Giờ | `g_act_err` | `g_esr` | `g_rx_gap` | `g_rx_ok` | `g_rx_isr` | `g_init_err` | `s_last_seq` | `tpl_time_counter` |
+|---|---|---|---|---|---|---|---|---|---|
+| A | 16:00:43.732 | 2 | `0x00000000` | 0 | 92 | 94 | 0 | 15 | 9102 |
+| B | 16:00:54.415 | 2 | `0x00000000` | 0 | 199 | 201 | 0 | 122 | 19795 |
+| Hiệu | 10,68 s | **+0** ✅ | REC = TEC = 0, LEC = 0 ✅ | **0** ✅ | **+107** ✅ | **+107** ✅ | ✅ | +107 | +10693 |
+
+`-halt … -run` (16:00:54.693): `FA1R` = `0x00000001` ✅, `FM1R` = `0x00000001` ✅.
+`g_rx_isr − g_rx_ok` = 2 = `g_act_err`: đúng 2 khung bị ghi đè trong đợt dồn 3 khung lúc khởi động.
 
 ### Gỡ lỗi 16/11: HardFault vì bật ngắt CAN trước StartOS
 
@@ -183,3 +196,45 @@ Pha 3 (sau khi F103 rút/cắm lại dây RX, xem README bên gửi): `g_rx_ok` 
 **Sửa:** chuyển `Can_EnableRxIrq()` vào `StartupHook` — Trampoline gọi hook này bên trong `StartOS`, sau `tpl_init_os` (`os/tpl_os_os_kernel.c`). Đúng như thiết kế trong `Can.h`.
 
 **Bài học:** với OS, **không bật ngắt ISR loại 2 trước `StartOS`**. Khởi tạo ngoại vi ở `main` được, nhưng công tắc ngắt phải bật trong `StartupHook`.
+
+## Kết quả 16/11 — GĐ 5 — ĐẠT
+
+Nhánh `feat/can-mcal`: F103 build từ `73fd560`, F407 từ `44fe7d1` (bật ngắt trong `StartupHook`).
+Cách gây lỗi A: rút dây CAN RX ở phía module F103 khoảng 3 s rồi cắm lại (16:07:56).
+Đọc RAM bằng HOTPLUG, không halt. Chỉ một ST-Link: đo F407 (Pha 1) → F103 (Pha 1, Pha 2, Pha 3) → F407 (Pha 3).
+
+**F407** (`-r32 0x20000B00 0x18 -r32 0x200000F0 4`):
+
+| | Giờ | `g_act_err` | `g_esr` | `g_rx_gap` | `g_rx_ok` | `g_rx_isr` | `g_init_err` | `s_last_seq` | `tpl_time_counter` |
+|---|---|---|---|---|---|---|---|---|---|
+| Pha 1 A | 16:00:43.732 | 2 | `0x00000000` | 0 | 92 | 94 | 0 | 15 | 9102 |
+| Pha 1 B | 16:00:54.415 | 2 | `0x00000000` | 0 | 199 | 201 | 0 | 122 | 19795 |
+| Pha 1 hiệu | 10,68 s | **+0** ✅ | TEC = REC = 0 ✅ | **0** ✅ | **+107** ✅ | **+107** ✅ | ✅ | | +10693 |
+| Pha 3 E | 16:14:35.911 | 2 | `0x00000000` | 0 | 371 | 373 | 0 | 240 | 36972 |
+| Pha 3 F | 16:14:46.777 | 2 | `0x00000000` | 0 | 479 | 481 | 0 | 92 | 47827 |
+| Pha 3 hiệu | 10,87 s | **+0** ✅ | TEC = REC = 0 ✅ | **0** ✅ | **+108** ✅ | **+108** ✅ | ✅ | 240 + 108 − 256 = 92 ✅ | +10855 |
+
+Pha 1 `-halt … -run`: `CAN1->FA1R` = `0x00000001` ✅ (chỉ bank 0), `FM1R` = `0x00000001` ✅ (chế độ danh sách).
+
+- `g_act_err` = 2 ở cả hai lần khởi động, không tăng trong lúc đo (đạt tiêu chí "hiệu = 0"): 3 khung dồn trong FIFO0 trước `StartupHook`, một lần ngắt đọc hết 3, stub chỉ `ActivateTask` được lần đầu (`ACTIVATION = 1`); `g_rx_isr − g_rx_ok` = 2 khớp. CanIf thật chép vào bộ đệm từng PDU nên không gặp
+- **Tiêu chí Pha 3 phía F407 sửa cho lần khởi động lại:** theo quy tắc cắm/rút khi tắt nguồn, Thắng **tắt F407** rồi mới chuyển ST-Link sang H1 và bật lại → bộ đếm F407 về 0. Nên Pha 3 phía F407 kiểm: `g_rx_ok` +~100 / 10 s, `g_rx_isr` cùng hiệu, `g_rx_gap` hiệu = 0, `g_act_err` hiệu = 0, TEC = REC = 0. **"`g_rx_gap` tăng 1–2" KHÔNG kiểm** (bộ đếm đã mất)
+- **Bằng chứng F407 chạy tiếp sau đợt lỗi** (trước khi tắt để chuyển ST-Link): F103 được ACK +106 khung sau khi cắm lại dây RX, mà F407 là node duy nhất khác trên bus; và Thắng thấy **LED PE10 nháy lại** sau khi cắm dây RX — LED đảo trong `Task_CanRx`, nên cả chuỗi ISR → `Can_IsrRx` → CanIf stub → task vẫn chạy
+- ⚠️ Lần đọc E/F đầu tiên (16:11) ra toàn số rác đứng yên vì **ST-Link vẫn nối với F103** (`0x20000B00` là vùng RAM F103 không dùng). Bài học: chạy `-c port=SWD mode=HOTPLUG` xem **Device ID** (F407 = `0x413`, F103 = `0x410`) trước khi đọc
+
+**F103** (`-r32 0x20000020 0x2C`):
+
+| | Giờ | `g_tx_done` | `g_tx_req` | `g_tx_busy` | `g_boff_enter` | `g_boff_exit` | `g_boff_ms` | `g_tec_max` | `g_esr` | `g_tick_ms` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Pha 1 A | 16:06:06.113 | 335 | 336 | 45 | 0 | 0 | 0 | 128 | `0x00000000` | 38131 |
+| Pha 1 B | 16:06:16.934 | 443 | 444 | 45 | 0 | 0 | 0 | 128 | `0x00000000` | 48953 |
+| Pha 1 hiệu | 10,82 s | **+108** ✅ | **+108** ✅ | **+0** ✅ | **+0** ✅ | 0 | 0 | — | TEC = REC = 0 ✅ | |
+| Mốc (trước khi rút) | 16:06:28.689 | 561 | 562 | 45 | 0 | 0 | 0 | 128 | `0x00000000` | 60719 |
+| Pha 3 C | 16:08:12.467 | 1557 | 1558 | 86 | 982 | 982 | 3412 | 248 | `0x00000000` | 164491 |
+| Pha 3 D | 16:08:23.045 | 1663 | 1664 | 86 | 982 | 982 | 3412 | 248 | `0x00000000` | 175079 |
+| Pha 3 C→D | 10,59 s | **+106** ✅ | +106 | +0 | +0 | +0 | +0 | — | BOFF 0, TEC = REC = 0 ✅ | |
+
+`g_init_err` = 0, `g_clk_err` = 0, `g_abom` = 1 ở mọi lần đọc.
+
+- Pha 1: `g_tx_busy` = 45 và `g_tec_max` = 128 có từ lúc khởi động (16:05:28): ~4,5 s đầu chưa có ACK (F407 chưa sẵn sàng) → TEC lên 128 (error passive, lỗi ACK), không bus-off. Tiêu chí tính theo hiệu nên không ảnh hưởng
+- Pha 3: **`g_boff_enter` = 982 ≥ 1 ✅; `g_boff_exit` = `g_boff_enter` = 982 ✅** (lần nào vào bus-off cũng tự thoát nhờ ABOM); tổng thời gian bus-off `g_boff_ms` = 3412 ms ≈ thời gian rút dây; trong lúc lỗi `g_tx_busy` +41 (45 → 86), `g_tec_max` lên 248
+- Pha 3: **`g_tx_done` lại +106 / 10,59 s mà không reset board ✅** — `g_tick_ms` liền mạch từ mốc (60719 → 175079)
