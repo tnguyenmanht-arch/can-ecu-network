@@ -7,7 +7,7 @@ Mốc 1 bước 2. Đi cặp với [`../bus2_f407_rx`](../bus2_f407_rx/README.md
 - F103 gửi khung **0x080**, 8 byte, mỗi **100 ms**; byte 0 = số thứ tự 0–255 quay vòng, byte 1–7 = 0
 - CAN1 **chế độ thường** (LBKM = 0): `Can_Init(0x00050008U)` = BRP 8, TS1 5, TS2 0 → APB1 36 MHz / 9 / 8 tq = **500 kbit/s**, mẫu 87,5 %
 - Khác loopback: khung chỉ gửi xong khi **có node khác ACK** (ở đây là bxCAN của F407). Không ai ACK thì bxCAN tự gửi lại mãi, mailbox 0 không trống → `g_tx_busy` tăng
-- Driver cũ (`bxcan.h`: `Can_Init`, `can_send`); chưa dùng `Can.h` mới
+- Mốc 1 (31/10) dùng driver cũ `bxcan.h`; **từ GĐ 5 (16/11) dùng module Can (`Can.h`, MCAL)** và thêm theo dõi bus-off. Xem mục [GĐ 5](#gđ-5-1611-chuyển-sang-canh--test-tự-thoát-bus-off) ở cuối; các bảng địa chỉ/kết quả phía trên là của Mốc 1
 
 ## Build
 
@@ -135,3 +135,63 @@ Bus thật 2 node: F103 **board 1** (`bus2_f103_tx`) + SN65HVD230, **bộ dây m
 - bxCAN **cần đường RX để gửi**: mỗi bit phát ra đều được đọc lại để so. RX đứt thì node tự báo lỗi bit (LEC = 5) dù TX vẫn tốt
 - Driver hiện **chưa bật ABOM** (tự thoát bus-off), nên chỉ một đợt nhiễu đủ dài là node im lặng vĩnh viễn tới khi reset. Sẽ bật ABOM ở GĐ 5
 - **Thay dây trước khi nghi board.** Dây dupont cũ, đầu loe là nghi phạm đầu tiên khi lỗi chập chờn và số khung chạy được thay đổi mỗi lần
+
+## GĐ 5 (16/11): chuyển sang Can.h + test tự thoát bus-off
+
+### Thay đổi so với Mốc 1
+
+| | Mốc 1 | GĐ 5 |
+|---|---|---|
+| Driver | `bxcan.c` (`Can_Init` + `can_send`, chỉ mailbox 0) | `Can.c` (`Can_Init` bật ABOM, `Can_Write` 3 mailbox, `Can_SetRxFilter(NULL, 0)` = không nhận gì) |
+| Đếm gửi xong | chỉ mailbox 0 | cả 3 mailbox (RQCP0..2 / TXOK0..2) |
+| `g_esr` | chép mỗi 100 ms trong vòng chính | chép mỗi **1 ms** trong `SysTick_Handler` |
+| Mới | — | `g_boff_enter`, `g_boff_exit`, `g_boff_ms`, `g_tec_max`, `g_abom` |
+
+Makefile: `bxcan.c` → `Can.c`, thêm `-I bsw/include -I bsw/canif`.
+
+### Địa chỉ (build 16/11; build lại thì kiểm lại trong `build/bus2_f103_tx.map`)
+
+```bash
+STM32_Programmer_CLI.exe -c port=SWD mode=HOTPLUG -r32 0x20000020 0x2C
+```
+
+| Biến | Địa chỉ | Ý nghĩa |
+|---|---|---|
+| `g_tx_done` | `0x20000020` | khung đã có node ACK (cả 3 mailbox) |
+| `g_tx_busy` | `0x20000024` | số lần `Can_Write` trả `CAN_BUSY` |
+| `g_tx_req` | `0x20000028` | số khung `Can_Write` nhận (E_OK) |
+| `g_init_err` / `g_clk_err` | `0x2000002C` / `0x2000002D` | byte; 0 OK |
+| `g_abom` | `0x20000030` | phải = 1 |
+| `g_tec_max` | `0x20000034` | TEC lớn nhất từng thấy |
+| `g_boff_ms` | `0x20000038` | tổng ms nằm trong bus-off |
+| `g_boff_exit` | `0x2000003C` | số lần tự thoát bus-off |
+| `g_boff_enter` | `0x20000040` | số lần vào bus-off |
+| `g_esr` | `0x20000044` | bản sao `CAN1->ESR` mỗi 1 ms |
+| `g_tick_ms` | `0x20000048` | tăng 1000/s |
+
+### Quy trình test (đi cặp với `bus2_f407_rx`)
+
+**Pha 1 — chạy thường (giống Mốc 1):** đọc A, chờ 10 s, đọc B, cả 2 board.
+
+**Pha 2 — gây bus-off:** khi cả 2 board đang chạy, **rút riêng đầu dupont dây CAN RX** (giữa PB8 và chân R của SN65HVD230) ở phía module, giữ khoảng 3 s, rồi cắm lại đúng chỗ. Không đụng dây nguồn, GND, CANH, CANL. ⚠️ Đây là ngoại lệ có chủ đích của quy tắc "cắm/rút khi tắt nguồn" (CLAUDE.md mục 2), chỉ làm khi Thắng đã đồng ý.
+
+Vì sao gây được bus-off: PB8 có pull-up nên khi mất dây luôn đọc "lặn". Bit trội đầu tiên (SOF) gửi đi bị đọc lại thành lặn → lỗi bit (LEC = 5) → TEC +8 mỗi lần gửi lại → vượt 255 → bus-off. Đúng lỗi đã gặp ở Mốc 1 (đầu dupont loe). Trong lúc dây còn rút, PB8 luôn thấy "lặn" nên ABOM thoát bus-off sau ~2,8 ms, gửi lại, lại bus-off → `g_boff_enter` tăng nhiều lần là bình thường.
+
+**Pha 3 — sau khi cắm lại:** chờ 15 s, đọc 2 lần cách nhau 10 s.
+
+### Tiêu chí đạt
+
+| Pha | Biến | Mong đợi |
+|---|---|---|
+| 1 | `g_init_err`, `g_clk_err` | 0 |
+| 1 | `g_abom` | 1 |
+| 1 | `g_tx_done`, `g_tx_req` | +~100 / 10 s |
+| 1 | `g_tx_busy`, `g_boff_enter` | +0 |
+| 1 | `g_esr` | TEC = REC = 0 |
+| 3 | `g_boff_enter` | ≥ 1 (thường vài trăm) |
+| 3 | `g_boff_exit` | **bằng** `g_boff_enter` (lần nào vào bus-off cũng tự thoát) |
+| 3 | `g_esr` | BOFF (bit 2) = 0; TEC giảm dần về 0 (−1 mỗi khung gửi thành công) |
+| 3 | `g_tx_done` | lại +~100 / 10 s **mà không reset board** |
+| 3 | F407 | `g_rx_ok` lại +~100 / 10 s; `g_rx_gap` tăng 1–2 lần (khung mất trong lúc rút dây) |
+
+So với Mốc 1 (chưa bật ABOM): khi đó bus-off là **im lặng vĩnh viễn tới khi reset**.

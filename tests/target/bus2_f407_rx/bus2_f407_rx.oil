@@ -1,8 +1,9 @@
 OIL_VERSION = "2.5";
 
 /* Test bus that 2 board, phia NHAN: Hiwonder V1.2 (ECU1, HSE 16 MHz, APB1 42 MHz).
- * F103 gui 0x080 moi 100 ms -> FIFO0 -> ngat CAN1_RX0 -> ISR can_rx_isr doc + nha FIFO,
- * ActivateTask(Task_CanRx) -> Task_CanRx kiem so thu tu, dao LED PE10.
+ * GD 5: dung module Can (Can.c) thay bxcan.c.
+ * F103 gui 0x080 moi 100 ms -> FIFO0 -> ngat CAN1_RX0 -> ISR can_rx_isr -> Can_IsrRx
+ * -> CanIf_RxIndication (stub) ActivateTask(Task_CanRx) -> kiem so thu tu, dao LED PE10.
  * Alarm_Esr 100 tick -> Task_EsrCopy chep CAN1->ESR ra RAM. */
 
 IMPLEMENTATION trampoline {
@@ -17,12 +18,14 @@ CPU bus2_f407_rx {
       /* duong dan tuong doi: tests/target/bus2_f407_rx -> goc repo */
       TRAMPOLINE_BASE_PATH = "../../../third_party/trampoline";
       APP_SRC = "bus2_f407_rx.c";
-      APP_SRC = "../../../drivers/bxcan/bxcan.c";
+      APP_SRC = "../../../drivers/bxcan/Can.c";
       APP_SRC = "../../../drivers/mcu/stm32f407/can_port_f407.c";
       APP_NAME = "bus2_f407_rx_exe";
       CFLAGS  = "-O2";
-      /* bxcan.h + can_port.h ban F407 (chon chip bang include path) */
+      /* Can.h + can_port.h ban F407 (chon chip bang include path); Std_Types.h, CanIf.h o bsw/ */
       CFLAGS  = "-I../../../drivers/bxcan";
+      CFLAGS  = "-I../../../bsw/include";
+      CFLAGS  = "-I../../../bsw/canif";
       CFLAGS  = "-I../../../drivers/mcu/stm32f407";
       LDFLAGS = "-Map=bus2_f407_rx.map";
       COMPILER = "arm-none-eabi-gcc";

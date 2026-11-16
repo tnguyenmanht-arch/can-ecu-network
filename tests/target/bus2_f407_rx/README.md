@@ -115,3 +115,48 @@ Bus thật 2 node: F103 **board 1** (`bus2_f103_tx`) + SN65HVD230, **bộ dây m
 ## Gỡ lỗi 30–31/10
 
 Lỗi nằm ở phía gửi (dây CAN RX → PB8 của F103 tiếp xúc chập chờn), phía F407 không phải sửa gì. Chi tiết: [`../bus2_f103_tx/README.md`](../bus2_f103_tx/README.md#gỡ-lỗi-3031-10).
+
+## GĐ 5 (16/11): chuyển sang Can.h — lần đầu Can.c chạy trên F407 + Trampoline
+
+### Thay đổi so với Mốc 1
+
+```
+Mốc 1:  main: Can_Init + CAN1->IER |= FMPIE0 + NVIC_EnableIRQ   (bxcan.c, nhận tất cả)
+        ISR can_rx_isr: can_receive → ActivateTask
+
+GĐ 5:   main: Can_Init (bật ABOM) → Can_SetRxFilter({0x080}) → Can_EnableRxIrq
+        ISR can_rx_isr: Can_IsrRx            (MCAL: đọc + nhả FIFO, tối đa 3 khung)
+          → CanIf_RxIndication (stub trong bus2_f407_rx.c: chép bộ đệm, ActivateTask)
+          → Task_CanRx (không đổi)
+```
+
+- OIL: `APP_SRC` `bxcan.c` → `Can.c`; thêm `CFLAGS -I../../../bsw/include`, `-I../../../bsw/canif`
+- Biến mới `g_act_err`: số lần `ActivateTask` trả lỗi, phải = 0
+- `g_init_err`: 0 OK, 1 `Can_Init` lỗi, 2 `Can_SetRxFilter` lỗi
+- `bsw/include/Std_Types.h` sửa cho khỏi xung đột với Trampoline (`E_OK`, `E_NOT_OK`, `Std_ReturnType`), xem chú thích đầu file đó
+
+### Địa chỉ (build 16/11)
+
+Từ `bus2_f407_rx.map` (đối chiếu `arm-none-eabi-nm`). Các biến `g_*` nằm liền nhau từ `0x20000B00`:
+
+```bash
+STM32_Programmer_CLI.exe -c port=SWD mode=HOTPLUG -r32 0x20000B00 0x18 -r32 0x200000F0 4
+```
+
+| Biến | Địa chỉ | Kích thước |
+|---|---|---|
+| `g_act_err` | `0x20000B00` | 4 |
+| `g_esr` | `0x20000B04` | 4 |
+| `g_rx_gap` | `0x20000B08` | 4 |
+| `g_rx_ok` | `0x20000B0C` | 4 |
+| `g_rx_isr` | `0x20000B10` | 4 |
+| `g_init_err` | `0x20000B14` | 1 (byte thấp của word; byte kế: `s_have_last`, `s_last_seq`) |
+| `tpl_time_counter` | `0x200000F0` | 4 |
+
+⚠️ Khác bảng địa chỉ Mốc 1 ở trên (thêm `g_act_err` nên mọi biến dời 4 byte).
+
+### Tiêu chí đạt
+
+Pha 1 (chạy thường) giống Mốc 1, thêm: `g_act_err` = 0; `-halt` đọc `CAN1->FA1R` = `0x1` (chỉ bank 0 bật), `FM1R` bit 0 = 1 (chế độ danh sách).
+
+Pha 3 (sau khi F103 rút/cắm lại dây RX, xem README bên gửi): `g_rx_ok` lại +~100 / 10 s, `g_rx_gap` tăng 1–2, `g_act_err` = 0. REC trong `g_esr` có thể tăng trong lúc lỗi (F407 thấy cờ lỗi của F103) rồi giảm dần về 0 — F407 là bên nhận nên không bị bus-off.

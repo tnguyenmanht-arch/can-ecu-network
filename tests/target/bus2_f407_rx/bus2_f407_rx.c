@@ -1,15 +1,19 @@
-/* bus2_f407_rx.c — Test bus thật 2 board (Mốc 1 bước 2), phía NHẬN: Hiwonder V1.2 (ECU1)
- * Khung từ tests/target/f407_can_loopback (code của Thắng), bỏ phần gửi.
+/* bus2_f407_rx.c — Test bus thật 2 board, phía NHẬN: Hiwonder V1.2 (ECU1)
+ * Mốc 1 (31/10) chạy bằng bxcan.c; từ GĐ 5 (16/11) chuyển sang module Can (Can.h, MCAL).
+ * Đây là lần đầu Can.c chạy trên F407 + Trampoline (ISR loại 2). Code Mốc 1 ở tag gd4-bxcan.
  * Vị trí: can-ecu-network/tests/target/bus2_f407_rx/bus2_f407_rx.c
  *
- * Chuỗi: F103 gửi 0x080 mỗi 100 ms → VP230 → PD0 → FIFO0 → ngắt CAN1_RX0
- *        → ISR can_rx_isr (can_receive = đọc + nhả FIFO, ActivateTask) → Task_CanRx (kiểm số thứ tự, đảo LED)
+ * Chuỗi: F103 gửi 0x080 mỗi 100 ms → VP230 → PD0 → bộ lọc (chỉ 0x080) → FIFO0 → ngắt CAN1_RX0
+ *        → ISR can_rx_isr → Can_IsrRx (đọc + nhả FIFO, tối đa 3 khung)
+ *        → CanIf_RxIndication (bản GIẢ trong file này: chép bộ đệm, ActivateTask)
+ *        → Task_CanRx (kiểm số thứ tự, đảo LED)
  *        Alarm_Esr 100 ms → Task_EsrCopy chép CAN1->ESR vào RAM (ngoại vi đọc HOTPLUG lúc CPU ngủ ra rác)
  * LED PE10: sáng khi mức THẤP. Buzzer PA8: kêu khi mức CAO.
  * Target Trampoline dùng CMSIS cũ: BSRRL = set (lên 1), BSRRH = reset (về 0). */
 #include "tpl_os.h"
 #include "stm32f4xx.h"
-#include "bxcan.h"
+#include "Can.h"
+#include "CanIf.h"
 
 #define LED_PIN      (10U)      /* PE10 */
 #define BUZZER_PIN   (8U)       /* PA8  */
@@ -27,11 +31,12 @@ static uint8_t  s_last_seq;
 static uint8_t  s_have_last = 0U;
 
 /* Bộ đếm kiểm chứng — đọc qua ST-Link */
-volatile uint8_t  g_init_err = 0;   /* kết quả Can_Init: 0 OK, 1 kẹt vào init, 2 kẹt thoát init */
-volatile uint32_t g_rx_isr   = 0;   /* số lần ISR đọc được khung */
+volatile uint8_t  g_init_err = 0;   /* 0 OK, 1 Can_Init lỗi, 2 Can_SetRxFilter lỗi */
+volatile uint32_t g_rx_isr   = 0;   /* số khung Can_IsrRx đưa lên CanIf (mọi ID qua bộ lọc) */
 volatile uint32_t g_rx_ok    = 0;   /* số khung ID 0x080 Task_CanRx đã xử lý */
 volatile uint32_t g_rx_gap   = 0;   /* số lần byte 0 không bằng lần trước + 1 (mất khung hoặc F103 reset) */
 volatile uint32_t g_esr      = 0;   /* bản sao CAN1->ESR, cập nhật mỗi 100 ms */
+volatile uint32_t g_act_err  = 0;   /* ActivateTask trả lỗi (task chưa chạy xong mà khung mới tới) */
 
 #define APP_Task_Task_CanRx_START_SEC_CODE
 #include "tpl_memmap.h"
@@ -47,6 +52,8 @@ static void beep_once(void)
 
 FUNC(int, OS_APPL_CODE) main(void)
 {
+    static const uint16_t rx_ids[1] = {0x080U};   /* danh sách ID ECU này nhận */
+
     /* 1. Bật clock GPIOA (bit 0) và GPIOE (bit 4) */
     RCC->AHB1ENR |= (1U << 0) | (1U << 4);
 
@@ -63,10 +70,22 @@ FUNC(int, OS_APPL_CODE) main(void)
     /* 4. Cho phép debug khi CPU ngủ (idle chạy wfe) */
     DBGMCU->CR |= DBGMCU_CR_DBG_SLEEP;
 
-    /* 5. CAN1: 500 kbit/s, chế độ thường; bật ngắt FIFO0 có khung (FMPIE0) và IRQ 20 ở NVIC */
-    g_init_err = Can_Init(CAN_BTR_F407_500K);
-    CAN1->IER |= CAN_IER_FMPIE0;
-    NVIC_EnableIRQ(CAN1_RX0_IRQn);       /* Trampoline không tự bật NVIC cho ISR2 không phải EXTI */
+    /* 5. CAN1 theo đúng thứ tự khởi động của thiết kế: Init → lọc → bật ngắt
+     *    - Can_Init: 500 kbit/s, chế độ thường, bật ABOM
+     *    - Can_SetRxFilter: chỉ nhận 0x080 (ECU1 thật nhận nhiều ID hơn, CanIf_Init sẽ truyền danh sách)
+     *    - Can_EnableRxIrq: FMPIE0 + NVIC IRQ 20 (Trampoline không tự bật NVIC cho ISR2 không phải EXTI) */
+    if (Can_Init(CAN_BTR_F407_500K) != E_OK)
+    {
+        g_init_err = 1U;
+    }
+    else if (Can_SetRxFilter(rx_ids, 1U) != E_OK)
+    {
+        g_init_err = 2U;
+    }
+    else
+    {
+        Can_EnableRxIrq();
+    }
 
     beep_once();                         /* nghe bíp = main chạy tới đây */
     StartOS(OSDEFAULTAPPMODE);           /* không bao giờ trả về */
@@ -127,13 +146,26 @@ TASK(Task_EsrCopy)
 #define APP_ISR_can_rx_isr_START_SEC_CODE
 #include "tpl_memmap.h"
 
-/* ISR loại 2: ngắt CAN1_RX0 (FIFO0 có khung). Phải nhả FIFO, nếu không ngắt vào lại liên tục */
+/* ISR loại 2: ngắt CAN1_RX0 (FIFO0 có khung). Mọi việc đọc + nhả FIFO nằm trong Can_IsrRx (MCAL) */
 ISR(can_rx_isr)
 {
-    if (can_receive(&s_rx_id, s_rx_data, &s_rx_dlc) == 0U)   /* đọc + nhả FIFO0 */
+    Can_IsrRx();
+}
+
+/* CanIf GIẢ (stub), thay bsw/canif/CanIf.c khi chưa viết. Can_IsrRx gọi hàm này cho mỗi khung,
+ * vẫn đang trong ngữ cảnh ISR loại 2 -> được phép gọi ActivateTask. */
+void CanIf_RxIndication(uint16_t canId, const uint8_t *data, uint8_t dlc)
+{
+    uint8_t i;
+
+    s_rx_id  = canId;
+    s_rx_dlc = dlc;
+    for (i = 0U; i < 8U; i++) { s_rx_data[i] = data[i]; }   /* Can_IsrRx luôn đưa mảng 8 byte */
+
+    g_rx_isr++;
+    if (ActivateTask(Task_CanRx) != E_OK)                    /* giao việc xử lý cho task */
     {
-        g_rx_isr++;
-        ActivateTask(Task_CanRx);                            /* giao việc xử lý cho task */
+        g_act_err++;
     }
 }
 
