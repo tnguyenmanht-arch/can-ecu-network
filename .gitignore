@@ -22,3 +22,5 @@ tests/host/canif/test_canif
 tests/host/canif/test_canif.exe
 tests/host/com/test_com
 tests/host/com/test_com.exe
+tests/host/rte/test_rte_ecu3
+tests/host/rte/test_rte_ecu3.exe

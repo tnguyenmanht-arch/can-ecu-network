@@ -24,6 +24,10 @@ cases = [
     ("GOLD_VEHSPEED_SNA", "VehSpeed", {"VehicleSpeed": 655.35, "MotorRpm": -32768, "GearActual": 7}),
     ("GOLD_BODY_DOOR_LOW", "BodyStatus", {"DoorFL": 1, "DoorFR": 0, "DoorRL": 0, "DoorRR": 0,
                                          "TurnLeft": 0, "TurnRight": 0, "Headlight": 1}),
+    # dùng cho unit test RTE của ECU3 (tests/host/rte)
+    ("GOLD_LOCKCMD_LOCK_5", "LockCommand", {"LockReq": 1, "LockCmdCounter": 5}),
+    ("GOLD_LOCKSTATUS_LOCKED_5", "LockStatus", {"LockState": 1, "LockSource": 0,
+                                              "LockCmdCounterEcho": 5, "LockCmdResult": 0}),
 ]
 
 print("/* golden_vectors.h — SINH TỰ ĐỘNG bởi gen_vectors.py (cantools %s) từ can/vehicle.dbc. Không sửa tay. */"
