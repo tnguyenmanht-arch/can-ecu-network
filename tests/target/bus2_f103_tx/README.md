@@ -7,7 +7,7 @@ Mốc 1 bước 2. Đi cặp với [`../bus2_f407_rx`](../bus2_f407_rx/README.md
 - F103 gửi khung **0x080**, 8 byte, mỗi **100 ms**; byte 0 = số thứ tự 0–255 quay vòng, byte 1–7 = 0
 - CAN1 **chế độ thường** (LBKM = 0): `Can_Init(0x00050008U)` = BRP 8, TS1 5, TS2 0 → APB1 36 MHz / 9 / 8 tq = **500 kbit/s**, mẫu 87,5 %
 - Khác loopback: khung chỉ gửi xong khi **có node khác ACK** (ở đây là bxCAN của F407). Không ai ACK thì bxCAN tự gửi lại mãi, mailbox 0 không trống → `g_tx_busy` tăng
-- Mốc 1 (31/10) dùng driver cũ `bxcan.h`; **từ GĐ 5 (16/11) dùng module Can (`Can.h`, MCAL)** và thêm theo dõi bus-off. Xem mục [GĐ 5](#gđ-5-1611-chuyển-sang-canh--test-tự-thoát-bus-off) ở cuối; các bảng địa chỉ/kết quả phía trên là của Mốc 1
+- Mốc 1 (31/10) dùng driver cũ `bxcan.h` (code ở tag `gd4-bxcan`); **từ GĐ 5 (16/11) dùng module Can (`Can.h`, MCAL)** và thêm theo dõi bus-off. Xem mục [GĐ 5](#gđ-5-1611-chuyển-sang-canh--test-tự-thoát-bus-off) ở cuối; các bảng địa chỉ/kết quả phía trên là của Mốc 1
 
 ## Build
 
@@ -142,7 +142,7 @@ Bus thật 2 node: F103 **board 1** (`bus2_f103_tx`) + SN65HVD230, **bộ dây m
 
 | | Mốc 1 | GĐ 5 |
 |---|---|---|
-| Driver | `bxcan.c` (`Can_Init` + `can_send`, chỉ mailbox 0) | `Can.c` (`Can_Init` bật ABOM, `Can_Write` 3 mailbox, `Can_SetRxFilter(NULL, 0)` = không nhận gì) |
+| Driver | `bxcan.c` (`Can_Init` + `can_send`, chỉ mailbox 0; tag `gd4-bxcan`) | `Can.c` (`Can_Init` bật ABOM, `Can_Write` 3 mailbox, `Can_SetRxFilter(NULL, 0)` = không nhận gì) |
 | Đếm gửi xong | chỉ mailbox 0 | cả 3 mailbox (RQCP0..2 / TXOK0..2) |
 | `g_esr` | chép mỗi 100 ms trong vòng chính | chép mỗi **1 ms** trong `SysTick_Handler` |
 | Mới | — | `g_boff_enter`, `g_boff_exit`, `g_boff_ms`, `g_tec_max`, `g_abom` |

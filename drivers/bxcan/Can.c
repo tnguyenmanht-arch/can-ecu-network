@@ -1,11 +1,11 @@
 /*
- * Can.c — Module Can (tầng MCAL), API theo drivers/bxcan/Can.h. Thay dần bxcan.c.
+ * Can.c — Module Can (tầng MCAL), API theo drivers/bxcan/Can.h. Thay bxcan.c (GĐ 4).
  * Dùng chung F103 và F407: chỉ chạm thanh ghi CAN1->...; phần riêng chip
  * (clock, chân, IRQn) ở drivers/mcu/<chip>/can_port_<chip>.c, chọn bằng include path.
  *
  * Trạng thái (GĐ 5): ĐỦ 5 hàm API. Phần lõi chạm thanh ghi chuyển từ bxcan.c (GĐ 4, Thắng viết,
  * giữ dấu ở tag gd4-bxcan); phần mới GĐ 5: ABOM, 3 mailbox, lọc theo danh sách ID, ngắt nhận.
- * bxcan.c / bxcan.h vẫn giữ cho các test GĐ 4 (thư mục tests/target) tới khi chuyển hết sang Can.c.
+ * bxcan.c / bxcan.h đã xoá 16/11 khi mọi test chuyển sang Can.c; code GĐ 4 ở tag gd4-bxcan.
  *
  * Luồng gọi (ai gọi hàm nào):
  *   Khởi động : main/StartupHook -> Can_Init -> CanIf_Init -> Can_SetRxFilter -> Can_EnableRxIrq
@@ -18,7 +18,7 @@
 #include "CanIf.h"
 
 /* Số vòng chờ tối đa khi đợi phần cứng (vào/thoát init).
- * Cùng giá trị với bxcan.h; khai lại ở đây vì Can.c không include bxcan.h. */
+ * Cùng giá trị với bxcan.h cũ (GĐ 4, tag gd4-bxcan). */
 #define CAN_INIT_TIMEOUT 10000U
 
 /* ===== Bài 10: vào chế độ init — chuyển từ bxcan.c (GĐ 4) ===== */

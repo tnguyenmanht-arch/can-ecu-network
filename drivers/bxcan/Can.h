@@ -1,7 +1,7 @@
 /*
  * Can.h — API MỚI của driver bxCAN, đặt tên theo module Can của AUTOSAR.
  * Dùng chung F103 và F407; phần riêng chip nằm ở drivers/mcu/<chip>/can_port_<chip>.c.
- * bxcan.h cũ GIỮ NGUYÊN để các test GĐ 4 vẫn build; chuyển sang file này ở GĐ 5.
+ * Thay bxcan.h từ GĐ 5; bxcan.c / bxcan.h (GĐ 4) đã xoá 16/11, code cũ ở tag gd4-bxcan.
  * File này CHỈ khai báo.
  */
 #ifndef CAN_H

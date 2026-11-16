@@ -1,6 +1,6 @@
 /*
  * can_port.h — Phần riêng chip của driver bxCAN, bản STM32F103.
- * bxcan.c include file này (KHÔNG include header chip trực tiếp); chọn chip bằng
+ * Can.c include file này (KHÔNG include header chip trực tiếp); chọn chip bằng
  * include path: -I drivers/mcu/stm32f103 hoặc -I drivers/mcu/stm32f407.
  */
 #ifndef CAN_PORT_H

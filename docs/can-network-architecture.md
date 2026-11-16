@@ -250,7 +250,7 @@ Cấu hình CubeMX của firmware F103 cũ (HSE 8 MHz → 72 MHz, SYS Debug = Se
 
 ## 8. Việc chưa xác định, rủi ro
 
-- **Driver CAN trên Trampoline stm32f407:** Trampoline không có sẵn, nên đã tự viết driver bxCAN (mục 7, quyết định 4) và ISR2 cho CAN1 RX; chạy loopback đạt 23/10 (`tests/target/f407_can_loopback`). Target không tự bật NVIC cho ISR2 không phải EXTI, app phải gọi `NVIC_EnableIRQ` trước `StartOS`. **Chưa thử trên bus thật** (cần SN65HVD230 cho các node còn lại).
+- **Driver CAN trên Trampoline stm32f407:** Trampoline không có sẵn, nên đã tự viết driver bxCAN (mục 7, quyết định 4) và ISR2 cho CAN1 RX. Loopback đạt 23/10 (`f407_can_loopback`, code ở tag `gd4-bxcan`); bus thật F103 ↔ F407 đạt 31/10 và 16/11 với module Can `drivers/bxcan/Can.c` (`tests/target/bus2_*`). Target không tự bật NVIC cho ISR2 không phải EXTI: app bật trong `StartupHook`; bật trong `main` trước `StartOS` thì khung tới sớm gây HardFault (16/11).
 - **Jetson J17:** chưa xác nhận pinout, pinmux và mức điện áp trên board thật.
 - **Board Hiwonder:** bring-up xong 22/10 (bản V1.2, HSE 16 MHz; kết quả trong `docs/bringup-f407.md`). Còn lại: USART3 (cổng số 4) chưa thử; rail VIN bị nuôi ngược ~4,2 V khi chỉ cắm USB, nên không cắm motor/servo khi chỉ có USB.
 - **Chiều truyền Jetson ↔ Android** (WebSocket, UDP hay khác): quyết cùng ĐACN. Chiều app → Jetson mang lệnh khoá.

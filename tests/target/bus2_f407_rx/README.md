@@ -11,7 +11,9 @@ F103 gửi 0x080 (byte 0 = số thứ tự) → bus → VP230 → PD0 → FIFO0 
 Alarm_Esr (100 tick) → Task_EsrCopy: g_esr = CAN1->ESR
 ```
 
-- Khung từ `f407_can_loopback`: giữ `main` (LED, bíp, `DBG_SLEEP`, `FMPIE0`, `NVIC_EnableIRQ`), ISR2 `can_rx_isr`, `Task_CanRx`; bỏ `Task_CanTx` và `Alarm_CanTx`
+> Sơ đồ trên và các mục tới hết "Gỡ lỗi 30–31/10" là bản **Mốc 1** (driver `bxcan.c`, code ở tag `gd4-bxcan`). Từ GĐ 5 ISR gọi `Can_IsrRx`, ngắt bật trong `StartupHook`: xem mục GĐ 5 ở cuối.
+
+- Khung từ `f407_can_loopback` (code ở tag `gd4-bxcan`): giữ `main` (LED, bíp, `DBG_SLEEP`, `FMPIE0`, `NVIC_EnableIRQ`), ISR2 `can_rx_isr`, `Task_CanRx`; bỏ `Task_CanTx` và `Alarm_CanTx`
 - CAN1 **chế độ thường**: `Can_Init(0x001A0005U)` = BRP 5 (chia 6), TS1 10 (11 tq), TS2 1 (2 tq), LBKM = 0 → 42 MHz / 6 / 14 = **500 kbit/s**, mẫu 85,7 %
 - bxCAN F407 tự **ACK** mọi khung đúng trên bus (ở phần cứng, trước bộ lọc), nên F103 gửi xong được khi F407 đã thoát init
 - `g_esr` có vì thanh ghi ngoại vi đọc HOTPLUG lúc IDLE ngủ `wfe` ra rác (`CLAUDE.md` mục 4); task chép ra RAM thì đọc không cần halt
@@ -85,7 +87,7 @@ Giải mã ESR: xem README bên gửi (REC [31:24], TEC [23:16], LEC [6:4], BOFF
 | F103 đạt (`g_tx_done` tăng) mà `g_rx_isr` = 0 | Khung tới bxCAN (đã ACK) nhưng **ngắt không tới** | `-halt`: `RF0R` FMP0 > 0 → khung nằm trong FIFO mà không ngắt: `IER` bit 1, `ISER0` bit 20. FMP0 = 0 → bộ lọc không cho qua: kiểm `can_filter_accept_all` trong `Can_Init` |
 | `g_rx_isr` tăng mà `g_rx_ok` = 0 | Task_CanRx không chạy, hoặc ID khác 0x080 | `ActivateTask` trả lỗi (STATUS = EXTENDED); `s_rx_id` (0x20000B1C) |
 | `g_rx_gap` > 0 và tăng dần | Mất khung | ISR ghi đè bộ đệm 1 khung trước khi task kịp chép (ACTIVATION = 1); hoặc FIFO tràn (`RF0R` FOVR0) |
-| `g_rx_isr` tăng vọt, `tpl_time_counter` gần như đứng | Bão ngắt: FIFO không được nhả | ISR phải gọi `can_receive` (ghi `RFOM0`) |
+| `g_rx_isr` tăng vọt, `tpl_time_counter` gần như đứng | Bão ngắt: FIFO không được nhả | ISR phải gọi `Can_IsrRx` (đọc + ghi `RFOM0`; Mốc 1 là `can_receive`) |
 | TEC/REC > 0 tăng dần | Lỗi lẻ tẻ trên dây | Trở đầu cuối (≈ 60 Ω giữa CANH–CANL khi tắt nguồn), dây xoắn, tiếp xúc |
 
 ## Kết quả 31/10/2026 — ĐẠT
@@ -121,7 +123,7 @@ Lỗi nằm ở phía gửi (dây CAN RX → PB8 của F103 tiếp xúc chập c
 ### Thay đổi so với Mốc 1
 
 ```
-Mốc 1:  main: Can_Init + CAN1->IER |= FMPIE0 + NVIC_EnableIRQ   (bxcan.c, nhận tất cả)
+Mốc 1:  main: Can_Init + CAN1->IER |= FMPIE0 + NVIC_EnableIRQ   (bxcan.c, nhận tất cả; tag gd4-bxcan)
         ISR can_rx_isr: can_receive → ActivateTask
 
 GĐ 5:   main: Can_Init (bật ABOM) → Can_SetRxFilter({0x080}) → Can_EnableRxIrq

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build 1 target STM32F103 (bare-metal, Makefile) tren Windows (Git Bash). CHI BUILD, khong nap.
 #
-#   scripts/f103_build.sh tests/target/bxcan_loopback          -> build
-#   scripts/f103_build.sh tests/target/bxcan_loopback clean    -> xoa build/
+#   scripts/f103_build.sh tests/target/can_mcal_loopback          -> build
+#   scripts/f103_build.sh tests/target/can_mcal_loopback clean    -> xoa build/
 #
 # Dung arm-none-eabi-gcc va make di kem STM32CubeIDE (khong can cai them).
 set -euo pipefail

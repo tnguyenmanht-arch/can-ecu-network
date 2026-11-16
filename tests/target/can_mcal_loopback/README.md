@@ -19,7 +19,11 @@ Khi có `bsw/canif/CanIf.c` thật thì bỏ stub.
 scripts/f103_build.sh tests/target/can_mcal_loopback
 ```
 
-Chỉ build, không tự nạp. Nạp giống `tests/target/bxcan_loopback/README.md` (chỉ nạp khi Thắng xác nhận).
+Chỉ build, không tự nạp. Nạp qua ST-Link, chỉ khi Thắng xác nhận:
+
+```bash
+STM32_Programmer_CLI.exe -c port=SWD -w tests/target/can_mcal_loopback/build/can_mcal_loopback.elf -v -rst
+```
 
 ## Tiêu chí đạt (sau 10 s = 100 chu kỳ)
 

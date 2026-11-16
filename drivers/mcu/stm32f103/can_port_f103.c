@@ -1,6 +1,6 @@
 /*
  * can_port_f103.c — Phần riêng chip của driver bxCAN cho STM32F103.
- * Chuyển nguyên văn bước ①②③ từ Can_Init cũ trong drivers/bxcan/bxcan.c (code của Thắng).
+ * Chuyển nguyên văn bước ①②③ từ Can_Init cũ trong drivers/bxcan/bxcan.c (code của Thắng, GĐ 4, tag gd4-bxcan).
  * Chân: PB8 = CAN_RX, PB9 = CAN_TX (remap).
  */
 #include "can_port.h"

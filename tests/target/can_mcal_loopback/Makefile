@@ -5,7 +5,7 @@
 REPO_ROOT := ../../..
 TARGET    := can_mcal_loopback
 
-# KHÔNG có bxcan.c: Can.c thay thế (2 file cùng định nghĩa Can_Init sẽ lỗi link)
+# Driver CAN: module Can (Can.c, MCAL). bxcan.c (GĐ 4) đã xoá, code cũ ở tag gd4-bxcan
 SRCS := main.c \
         $(REPO_ROOT)/drivers/bxcan/Can.c \
         $(REPO_ROOT)/drivers/mcu/stm32f103/can_port_f103.c
