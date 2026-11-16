@@ -134,6 +134,7 @@ GĐ 5:   main: Can_Init (bật ABOM) → Can_SetRxFilter({0x080}) → Can_Enable
 - Biến mới `g_act_err`: số lần `ActivateTask` trả lỗi, phải = 0
 - `g_init_err`: 0 OK, 1 `Can_Init` lỗi, 2 `Can_SetRxFilter` lỗi
 - `bsw/include/Std_Types.h` sửa cho khỏi xung đột với Trampoline (`E_OK`, `E_NOT_OK`, `Std_ReturnType`), xem chú thích đầu file đó
+- **Bật ngắt CAN trong `StartupHook`, không trong `main`** (OIL `STARTUPHOOK = TRUE`). Xem mục "Gỡ lỗi 16/11" dưới
 
 ### Địa chỉ (build 16/11)
 
@@ -160,3 +161,25 @@ STM32_Programmer_CLI.exe -c port=SWD mode=HOTPLUG -r32 0x20000B00 0x18 -r32 0x20
 Pha 1 (chạy thường) giống Mốc 1, thêm: `g_act_err` = 0; `-halt` đọc `CAN1->FA1R` = `0x1` (chỉ bank 0 bật), `FM1R` bit 0 = 1 (chế độ danh sách).
 
 Pha 3 (sau khi F103 rút/cắm lại dây RX, xem README bên gửi): `g_rx_ok` lại +~100 / 10 s, `g_rx_gap` tăng 1–2, `g_act_err` = 0. REC trong `g_esr` có thể tăng trong lúc lỗi (F407 thấy cờ lỗi của F103) rồi giảm dần về 0 — F407 là bên nhận nên không bị bus-off.
+
+### Gỡ lỗi 16/11: HardFault vì bật ngắt CAN trước StartOS
+
+**Triệu chứng (bản đầu tiên, `Can_EnableRxIrq()` gọi trong `main`):** Pha 1 F407 mọi bộ đếm = 0, `tpl_time_counter` = 0 (OS chưa từng chạy).
+
+**Đọc bằng `-halt` (chỉ đọc):**
+
+| Thanh ghi | Giá trị | Nghĩa |
+|---|---|---|
+| xPSR | `0x81000003` | exception 3 = HardFault |
+| PC | `0x08001CAC` | vòng lặp vô tận trong `HardFault_Handler` |
+| LR | `0xFFFFFFF1` | lỗi xảy ra khi CPU đang trong một ngắt khác (Handler mode) |
+| NVIC IABR0 | bit 20 = 1 | ngắt **CAN1_RX0 đang active** khi HardFault chen vào |
+| CFSR | `0x400` | IMPRECISERR: ghi dữ liệu vào địa chỉ sai (lỗi bus không chính xác) |
+| HFSR | `0x40000000` | FORCED: BusFault bị nâng thành HardFault |
+| CAN1 RF0R | `0x1B` | FIFO0 đầy 3 khung + tràn: không ai nhả FIFO nữa |
+
+**Nguyên nhân:** F103 chạy trước, không ai ACK nên gửi lại liên tục → F407 vừa thoát init là có khung ngay, rơi vào lúc `beep_once()` (trước `StartOS`). Trampoline không khoá ngắt lúc reset (`tpl_startup.S` không có `cpsid`), nên ISR2 chạy khi kernel (`tpl_kern`) chưa khởi tạo → ghi sai địa chỉ → HardFault. Mốc 1 cũng bật ngắt trong `main` nhưng không gặp vì hôm đó khung đầu tiên tới sau `StartOS` (may mắn về thứ tự bật board).
+
+**Sửa:** chuyển `Can_EnableRxIrq()` vào `StartupHook` — Trampoline gọi hook này bên trong `StartOS`, sau `tpl_init_os` (`os/tpl_os_os_kernel.c`). Đúng như thiết kế trong `Can.h`.
+
+**Bài học:** với OS, **không bật ngắt ISR loại 2 trước `StartOS`**. Khởi tạo ngoại vi ở `main` được, nhưng công tắc ngắt phải bật trong `StartupHook`.

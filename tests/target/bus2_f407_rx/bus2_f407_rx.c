@@ -70,10 +70,10 @@ FUNC(int, OS_APPL_CODE) main(void)
     /* 4. Cho phép debug khi CPU ngủ (idle chạy wfe) */
     DBGMCU->CR |= DBGMCU_CR_DBG_SLEEP;
 
-    /* 5. CAN1 theo đúng thứ tự khởi động của thiết kế: Init → lọc → bật ngắt
+    /* 5. CAN1 theo thứ tự khởi động của thiết kế: Init → lọc ở đây, bật ngắt ở StartupHook
      *    - Can_Init: 500 kbit/s, chế độ thường, bật ABOM
      *    - Can_SetRxFilter: chỉ nhận 0x080 (ECU1 thật nhận nhiều ID hơn, CanIf_Init sẽ truyền danh sách)
-     *    - Can_EnableRxIrq: FMPIE0 + NVIC IRQ 20 (Trampoline không tự bật NVIC cho ISR2 không phải EXTI) */
+     *    - KHÔNG bật ngắt ở đây: khung tới lúc này chỉ nằm chờ trong FIFO0 (FMPIE0 còn tắt) */
     if (Can_Init(CAN_BTR_F407_500K) != E_OK)
     {
         g_init_err = 1U;
@@ -82,14 +82,24 @@ FUNC(int, OS_APPL_CODE) main(void)
     {
         g_init_err = 2U;
     }
-    else
-    {
-        Can_EnableRxIrq();
-    }
 
     beep_once();                         /* nghe bíp = main chạy tới đây */
     StartOS(OSDEFAULTAPPMODE);           /* không bao giờ trả về */
     return 0;
+}
+
+/* StartupHook: Trampoline gọi BÊN TRONG StartOS, sau khi kernel đã khởi tạo (tpl_init_os)
+ * và trước khi task đầu tiên chạy (OIL: STARTUPHOOK = TRUE).
+ * Đây là chỗ DUY NHẤT an toàn để bật ngắt ISR loại 2. Bản 16/11 đầu tiên bật ngắt trong main
+ * (trước StartOS) -> khung của F103 tới trong lúc bíp -> Trampoline xử lý ISR2 khi kernel
+ * chưa khởi tạo -> ghi vào địa chỉ sai -> BusFault IMPRECISERR -> HardFault, OS không bao giờ chạy.
+ * Đúng như Can.h ghi: Can_EnableRxIrq "Ai gọi: StartupHook (ECU1)". */
+FUNC(void, OS_CODE) StartupHook(void)
+{
+    if (g_init_err == 0U)
+    {
+        Can_EnableRxIrq();               /* FMPIE0 + NVIC IRQ 20 */
+    }
 }
 
 /* Task nhận: chạy khi ISR kích hoạt; kiểm số thứ tự, đảo LED mỗi khung */

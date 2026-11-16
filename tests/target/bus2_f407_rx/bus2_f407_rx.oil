@@ -35,6 +35,8 @@ CPU bus2_f407_rx {
       SYSTEM = PYTHON;
     };
     SYSTEM_CALL = TRUE;
+    /* StartupHook bat ngat CAN sau khi kernel khoi tao xong (khong bat trong main) */
+    STARTUPHOOK = TRUE;
     MEMMAP = TRUE {
       COMPILER = gcc;
       LINKER = gnu_ld { SCRIPT = "script.ld"; };
