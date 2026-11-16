@@ -1,6 +1,6 @@
 /*
  * CanIf.h — CAN Interface: ánh xạ PDU (phía COM) <-> CAN ID (phía driver).
- * C thuần, KHÔNG gọi HAL, dùng chung mọi ECU. File này CHỈ khai báo.
+ * C thuần, KHÔNG gọi HAL, dùng chung mọi ECU. Thân hàm ở CanIf.c, bảng cấu hình ở CanIf_Cfg.h/.c.
  *
  * Chuỗi gọi chiều gửi:
  *   SWC -> Rte_Write_<tín hiệu> -> Com_SendSignal
@@ -40,5 +40,21 @@ Std_ReturnType CanIf_Transmit(PduIdType txPduId, const PduInfoType *pduInfo);
  * Chạy ở: ISR loại 2.
  * Trả về: không. */
 void CanIf_RxIndication(uint16_t canId, const uint8_t *data, uint8_t dlc);
+
+/* Bộ đếm chẩn đoán của CanIf (đọc bằng debugger hoặc CanIf_GetStats).
+ * Phục vụ test tiêm lỗi E7 (DLC sai, ID lạ) và kiểm bus bận. */
+typedef struct
+{
+    uint32_t rxUnknownId;   /* khung có ID không nằm trong bảng nhận -> bỏ */
+    uint32_t rxDlcError;    /* khung ngắn hơn DLC trong DBC -> bỏ, không đưa lên COM */
+    uint32_t txBusy;        /* số lần Can_Write trả CAN_BUSY */
+    uint8_t  initError;     /* 1 = CanIf_Init không đặt được bộ lọc (quá nhiều ID) */
+} CanIf_StatsType;
+
+/* Chép bộ đếm chẩn đoán ra *stats.
+ * Ai gọi: ứng dụng / test.
+ * Chạy ở: task.
+ * Trả về: không. */
+void CanIf_GetStats(CanIf_StatsType *stats);
 
 #endif /* CANIF_H */

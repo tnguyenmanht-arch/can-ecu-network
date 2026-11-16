@@ -17,3 +17,6 @@ __pycache__/
 # OS
 Thumbs.db
 .DS_Store
+# Unit test chạy trên PC (tests/host): file chạy do Makefile sinh ra
+tests/host/canif/test_canif
+tests/host/canif/test_canif.exe
