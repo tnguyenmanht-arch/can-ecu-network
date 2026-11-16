@@ -20,3 +20,5 @@ Thumbs.db
 # Unit test chạy trên PC (tests/host): file chạy do Makefile sinh ra
 tests/host/canif/test_canif
 tests/host/canif/test_canif.exe
+tests/host/com/test_com
+tests/host/com/test_com.exe
