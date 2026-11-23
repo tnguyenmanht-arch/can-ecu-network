@@ -47,7 +47,7 @@ make -C tests/host/swc_body run          # 263/263
 scripts/f103_build.sh ecu3_body
 ```
 
-Build thử 23/11 (arm-none-eabi-gcc 13.2.1): 0 cảnh báo; FLASH 5368 B, RAM 1728 B; `g_ecu3` ở `0x20000020`.
+Build 23/11 (gcc của STM32CubeIDE): 0 cảnh báo; FLASH 5368 B, RAM 1728 B; `g_ecu3` ở `0x20000020`.
 Mô phỏng chuỗi COM → SWC → COM trên PC (cửa mở, gạt trái, đèn pha, lệnh app khoá counter 5):
 0x300 = `01 01 02 00 00 00 00 00`, 0x310 = `01 00 05 00 00 00 00 00` — trùng cantools.
 
@@ -96,6 +96,61 @@ Tắt nguồn đo CANH–CANL ≈ 60 Ω. GND hai board nối chung. ST-Link ở 
 
 Lệnh app (0x500) cần Jetson: chưa kiểm được trên bus; logic đã kiểm bằng unit test (UT-BODY-06 … 09).
 
+## Phương án B: ECU3 ↔ ECU1 (Hiwonder chạy `tests/target/bus2_f407_rx`) — khi chưa có ECU2
+
+F407 chỉ để **ACK** (bxCAN ACK mọi khung đúng ở phần cứng, trước bộ lọc). Nó không gửi gì, nên ECU3 không nhận
+Pedal/VehSpeed và **không kiểm được đèn phanh**. Trở cuối bus: R23 trên Hiwonder + trở trên module ECU3 → ≈ 60 Ω.
+ST-Link ở ECU3. Nội dung khung gửi đi đọc trực tiếp trong 3 mailbox của ECU3 (F103 không ngủ nên đọc HOTPLUG được):
+
+```bash
+scripts/stlink.sh read 0x40006400 0x20    # MCR MSR TSR RF0R RF1R IER ESR BTR
+scripts/stlink.sh read 0x40006580 0x30    # mailbox 0..2: TIR TDTR TDLR TDHR (mỗi cái 16 byte)
+```
+
+TIR bit 31:21 = ID: `0x600000xx` là 0x300, `0x620000xx` là 0x310. TDLR = byte 3..0 (byte 0 ở 2 chữ số hex cuối).
+
+| # | Làm | Thấy | Đạt khi |
+|---|---|---|---|
+| B1 | bật cả hai, đọc g_ecu3 + thanh ghi 2 lần cách 10 s | `magic`, `err`, TSR, ESR | `424F4459`, 0; TSR có TXOK; TEC = REC = 0; `tx_busy` đứng yên; `rx_isr` = 0 (không ai gửi) |
+| B2 | gạt xi-nhan trái, đếm số lần nháy trong 10 s | LED vàng trái; `body` byte 1; mailbox 0x300 byte 1 | 14–16 lần; = 1; byte 1 = `01` |
+| B3 | gạt xi-nhan phải | LED vàng phải; `body` byte 2; mailbox byte 1 | nháy; = 1; byte 1 = `02` (bit 9) |
+| B4 | gạt công tắc cửa | `body` byte 0; mailbox 0x300 byte 0 | 1 khi mở; byte 0 = `01` |
+| B5 | gạt đèn cos / giữa / pha | `body` byte 3; mailbox 0x300 byte 2 | 1 / 0 / 2 |
+| B6 | bấm nút khoá 2 lần | LED xanh; `lock`; mailbox 0x310 | sáng rồi tắt; LockState 1 rồi 0, LockSource 2; 0x310 byte 0 = `01` rồi `00`, byte 1 = `02`, byte 2 = `0F`, byte 3 = `03` |
+| B7 | đọc | `brake`, `speed` | mã 2 (mất khung): LED đỏ tắt, không tự khoá |
+| B8 | rút USB-C Hiwonder | ESR ECU3 | TEC lên ~128, LEC = 3 (không ai ACK) — bình thường |
+| B9 | cắm lại USB-C Hiwonder, đợi 2 s | ESR, `tx_busy` | TEC về 0, gửi tiếp, ECU3 không reset |
+
+Chưa kiểm được ở phương án B: đèn phanh theo Pedal (mục 2, 9 bảng trên) và lệnh app 0x500 → chờ ECU2 / Jetson.
+
 ## Kết quả
 
-(chưa chạy)
+**23/11/2026 — Phương án B (ECU3 ↔ ECU1): ĐẠT B1–B9.**
+
+Node còn lại trên bus là **ECU1 Hiwonder F407 chạy `tests/target/bus2_f407_rx`** (chỉ ACK, không gửi), **không có ECU2 / Jetson**.
+Tắt nguồn đo CANH–CANL = 62 Ω. ST-Link ở ECU3. Nạp 1 lần `build/ecu3_body.elf` (Device ID 0x410; trước khi nạp đọc
+`0x20000020` = `0x45435533` để chắc là board ECU3), verify đạt. Đọc `g_ecu3` + `CAN1` 0x40006400 + 3 mailbox qua HOTPLUG.
+0x300 và 0x310 thay nhau vào mb0/mb1, nên mỗi mục đọc 3–4 lần để bắt đủ cả hai khung.
+
+Dây SW3 trên breadboard ngược quy ước mặt trước (xem `tests/target/ecu3_io_check`), firmware để `SWC_BODY_TURN_SWAP = 0`:
+gạt theo phía cho đúng chân PB12 (trái) / PB13 (phải).
+
+| # | Làm | Đọc được | Kết luận |
+|---|---|---|---|
+| B1 | bật cả hai, đọc 2 lần cách ~11 s | `magic` 0x424F4459, `err` 0; TSR `0x1C000303` (TXOK0/1); ESR 0; `tx_busy` 0 → 0; `rx_isr` 0 → 0; `tick` +11099; BTR `0x00050008`; mb0 0x300 `00 00 00 00…`, mb1 0x310 `00 03 0F 03…` (khởi động: LockSource 3 SNA) | ĐẠT |
+| B2 | xi-nhan trái | `pins` 0x01, TurnLeft 1, 0x300 = `00 01 00…`, `leds` bit 0 đổi 1/0. Đếm tay: 17 lần / 10 s (lệch do bấm giờ; tối đa lý thuyết 16), đếm lại **47 lần / 30 s ≈ 94 lần/phút** (lý thuyết 46). Clock: `tick` +20765 ms trong 20,55 s (tỉ lệ 1,01) | ĐẠT |
+| B3 | xi-nhan phải | `pins` 0x02, TurnRight 1, 0x300 = `00 02 00…`, `leds` bit 1 đổi 1/0 | ĐẠT |
+| B4 | SW4 phải (cửa mở) | `pins` 0x04, DoorFL 1, 0x300 = `01 00 00…` | ĐẠT |
+| B5 | SW5 phải / giữa / trái | Headlight 1 / 0 / 2; 0x300 byte 2 = `01` / `00` / `02` | ĐẠT |
+| B6 | bấm nút khoá 2 lần | lần 1: xanh sáng, LockState 1, LockSource 2, 0x310 = `01 02 0F 03`; lần 2: xanh tắt, LockState 0, 0x310 = `00 02 0F 03` | ĐẠT |
+| B7 | đọc | `brake` mã 2, đèn đỏ tắt; `speed` 65535 mã 2, không tự khoá (LockSource vẫn 2); `lockcmd` mã 1 (chưa nhận 0x500) | ĐẠT |
+| B8 | rút USB-C Hiwonder | ESR `0x00800033`: TEC 128, LEC 3, EPVF 1, BOFF 0; TSR `0x41000008` (3 mailbox bận, TERR0); TIR TXRQ = 1; `tx_busy` +1040 / 5,2 s (≈ 200/s: 2 PDU mỗi vòng 10 ms) | ĐẠT |
+| B9 | cắm lại USB-C Hiwonder, đợi 2 s | ESR 0; TSR `0x1C030303` (TXOK0/1/2); `tx_busy` 4979 → 4979; `tick` tăng liên tục (ECU3 không reset) | ĐẠT |
+
+Ghi nhận khác:
+- Giữa B3 và B4 LockSource 3 → 2: Thắng bấm nút khoá 2 lần khi gạt công tắc (đúng, không phải nhiễu).
+- B5: có 1 lần đọc `DoorFL` = 0 (`pins` 0x08) giữa hai lần = 1 khi đang gạt SW5 cạnh SW4 → kiểm lại tiếp điểm SW4 / dây PB14 khi lắp PCB.
+- `overrun` = 0, `rx_unknown` = 0 suốt phiên.
+
+**Chưa kiểm: đèn phanh theo Pedal 0x080 (mục 2, 9 bảng ECU2 ↔ ECU3) và lệnh app 0x500 → chờ ECU2 / Jetson.**
+Logic lệnh app đã kiểm bằng unit test (UT-BODY-06 … 09).
