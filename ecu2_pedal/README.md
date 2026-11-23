@@ -45,7 +45,7 @@ make -C tests/host/swc_pedal run        # unit test SWC trên PC: 61/61
 scripts/f103_build.sh ecu2_pedal
 ```
 
-Build thử 23/11 (arm-none-eabi-gcc 13.2.1): 0 cảnh báo; FLASH 4056 B, RAM 1672 B; `g_ecu2` ở `0x20000020`.
+Build thử 23/11 (arm-none-eabi-gcc 13.2.1): 0 cảnh báo; FLASH 3972 B, RAM 1672 B; `g_ecu2` ở `0x20000020`.
 Mô phỏng chuỗi SWC → RTE → COM trên PC (ga 50 %, phanh, số D) ra `64 01 03 00 00 00 00 00`, trùng cantools.
 
 ## Nạp — CHỈ khi Thắng đã xác nhận
@@ -106,4 +106,46 @@ candump -td can0,080:7FF
 
 ## Kết quả
 
-(chưa chạy)
+**23/11/2026 — ĐẠT trên bus thật (mục 1–6, 8; mục 7 chưa kiểm được).**
+
+Node nhận là **ECU1 Hiwonder F407 chạy `tests/target/bus2_f407_rx`** (build 16/11), **không phải Jetson** (J17 chưa hàn).
+Không có `candump`: dữ liệu đọc ở `s_rx_data` (`0x20000B18`, 8 byte) và `s_rx_id` (`0x20000B20`) của F407 qua ST-Link HOTPLUG.
+Bus: SN65HVD230 (ECU2) ↔ VP230 + R23 (Hiwonder), tắt nguồn đo CANH–CANL ≈ 60 Ω. Chỉ có một ST-Link, chuyển qua lại giữa 2 board.
+
+Nạp: F407 `bus2_f407_rx_exe.bin` @ 0x08000000 (Device ID 0x413), F103 `build/ecu2_pedal.elf` (0x410), mỗi board 1 lần, verify đạt.
+
+### Phía ECU2 (đọc `g_ecu2` và thanh ghi CAN1 của F103)
+
+| Bước | Điều kiện | Đọc được | Kết luận |
+|---|---|---|---|
+| Sau nạp | F407 đang chạy (chỉ gạt công tắc 20, USB-C còn cắm → vẫn có điện) | `magic` 0x50454431, `err` 0, `tick` +3453 / ~3,5 s, `tx_busy` 0, ESR 0, TSR `0x1C000003` (TXOK0 = 1), BTR `0x00050008`, mailbox 0: ID 0x080, DLC 8 | ĐẠT |
+| Rút USB-C Hiwonder | không node ACK | ESR `0x00800033`: TEC 128, LEC 3 (ACK), EPVF 1, BOFF 0; TSR `0x82000008` (TXOK0 0, TERR0 1, 3 mailbox bận); `tx_busy` +340 / 3,4 s | ĐẠT (TEC dừng ở 128: lỗi ACK không đẩy node error passive lên bus-off) |
+| Cắm lại USB-C | F407 ACK lại | ESR 0; TSR `0x1C030303` (TXOK0/1/2 = 1); `tx_busy` đứng yên 5704; `tick` tăng liên tục (F103 không reset) | ĐẠT |
+| Số P | | `gear_low` 0x1, `gear` 0 | ĐẠT |
+
+### Phía ECU1 (F407 `bus2_f407_rx`)
+
+| | Đọc được | Kết luận |
+|---|---|---|
+| `g_init_err` | 0 | ĐẠT |
+| `g_rx_ok` / `g_rx_isr` | +518 / +518 trong ~10,4 s (≈ 50 khung/s, chu kỳ ~20 ms) | ĐẠT |
+| `s_rx_id` | 0x080 | ĐẠT |
+| `g_esr` | 0 | ĐẠT |
+| `g_act_err` | 2, không tăng suốt phiên (2 khung tới trước `StartupHook`, như GĐ 5) | ĐẠT |
+| `g_rx_gap` | bỏ qua (byte 0 giờ là ga, không phải số thứ tự) | — |
+
+### Bảng "Kiểm trên bus thật" (đọc `s_rx_data`, byte 0 ga, byte 1 phanh, byte 2 số)
+
+| # | Làm | Đọc được | Kết luận |
+|---|---|---|---|
+| 1 | nhả ga (biến trở hết đầu thấp, 0,17 V), số P | `00 00 00 00 00 00 00 00`; `rx_ok` +518 / ~10,4 s → ~20 ms | ĐẠT |
+| 2 | ga hết cỡ | byte 0 = `C8` | ĐẠT |
+| 3 | ga ở giữa (~1,38 V) | byte 0 = `52`/`53` (82–83); vặn từ từ: `3F 3A 33 2D 2A 24 1E 18`, giảm đều 3–7 mỗi bước | ĐẠT |
+| 4 | rút dây OUT | byte 0 = `FF`; cắm lại (biến trở ở đầu thấp) → `00`; vặn hết cỡ → `C8` | ĐẠT |
+| 5 | giữ phanh / thả | byte 1 = `01` / `00` | ĐẠT |
+| 6 | P, R, N, D | byte 2 = `00`, `01`, `02`, `03` | ĐẠT (lần đầu ở R đọc `07`: dây/núm công tắc; chỉnh lại thì `01`) |
+| 7 | xoay nhanh P → R | — | **chưa kiểm được** (đọc rời rạc không bắt được khung `07` thoáng qua), chờ `candump` Jetson |
+| 8 | nấc trống | byte 2 = `07` | ĐẠT (giá trị); mốc 0,33 s không đo được bằng đọc rời rạc, đã có trong unit test |
+
+Ghi chú: biến trở ở 0,17 V cho ADC ~211 (< 300 → 0 %, > 100 → không SNA).
+Mục 9 (`err` 0, TEC 0, `tx_busy` đứng yên) đã có ở bảng phía ECU2.
