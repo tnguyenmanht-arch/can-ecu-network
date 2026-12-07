@@ -11,6 +11,11 @@ static int g_check = 0;
 #define CHECK(cond) do { g_check++; if (!(cond)) { g_fail++; \
     printf("  LOI %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
 
+/* Chân SW3 nào là "trái" tuỳ cờ SWC_BODY_TURN_SWAP (SwcBody.h); không viết cứng chân A = trái.
+ * Kiểm cả hai giá trị: make -C tests/host/swc_body run-swap */
+#define PIN_TURN_LEFT   ((SWC_BODY_TURN_SWAP == 0U) ? BODY_IN_SW3_A : BODY_IN_SW3_B)
+#define PIN_TURN_RIGHT  ((SWC_BODY_TURN_SWAP == 0U) ? BODY_IN_SW3_B : BODY_IN_SW3_A)
+
 static SwcBody_InType  s_in;
 static SwcBody_OutType s_out;
 
@@ -70,8 +75,8 @@ static void test_switches(void)
     s_in.pinsLow = BODY_IN_SW5_A;  run(3);  CHECK(s_out.headlight == BODY_HEAD_LOW);  CHECK(s_out.doorFL == 0U);
     s_in.pinsLow = BODY_IN_SW5_B;  run(3);  CHECK(s_out.headlight == BODY_HEAD_HIGH);
     s_in.pinsLow = BODY_IN_SW5_A | BODY_IN_SW5_B; run(3); CHECK(s_out.headlight == BODY_HEAD_SNA);
-    s_in.pinsLow = BODY_IN_SW3_A;  run(3);  CHECK(s_out.turnLeft == 1U && s_out.turnRight == 0U);
-    s_in.pinsLow = BODY_IN_SW3_B;  run(3);  CHECK(s_out.turnLeft == 0U && s_out.turnRight == 1U);
+    s_in.pinsLow = PIN_TURN_LEFT;  run(3);  CHECK(s_out.turnLeft == 1U && s_out.turnRight == 0U);
+    s_in.pinsLow = PIN_TURN_RIGHT; run(3);  CHECK(s_out.turnLeft == 0U && s_out.turnRight == 1U);
     s_in.pinsLow = BODY_IN_SW3_A | BODY_IN_SW3_B; run(3);                 /* chập: không báo, không nháy */
     CHECK(s_out.turnLeft == 0U && s_out.turnRight == 0U);
     CHECK((s_out.leds & (BODY_LED_TURN_L | BODY_LED_TURN_R)) == 0U);
@@ -82,7 +87,7 @@ static void test_blink(void)
 {
     int i, on = 0, off = 0, first_on = -1, rises = 0, prev = 0, cur;
     reset(); run(3);
-    s_in.pinsLow = BODY_IN_SW3_A;
+    s_in.pinsLow = PIN_TURN_LEFT;
     for (i = 1; i <= 200; i++)                     /* 2 s */
     {
         run(1);
@@ -241,6 +246,7 @@ int main(void)
     test_auto_lock_lost_speed();
     test_robust();
 
-    printf("SwcBody: %d/%d kiem tra dat\n", g_check - g_fail, g_check);
+    printf("SwcBody (SWC_BODY_TURN_SWAP = %u): %d/%d kiem tra dat\n",
+           (unsigned)SWC_BODY_TURN_SWAP, g_check - g_fail, g_check);
     return (g_fail == 0) ? 0 : 1;
 }

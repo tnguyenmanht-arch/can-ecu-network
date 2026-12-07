@@ -21,9 +21,11 @@
 /* Đảo chiều công tắc gạt. Cần gạt xoay quanh trục giữa nên gạt sang trái thì tiếp điểm PHẢI đóng;
  * chiều thực tế còn tuỳ công tắc hàn quay hướng nào. Lắp PCB xong gạt thử, ngược thì đổi 0 <-> 1
  * (hoặc build với -DSWC_BODY_TURN_SWAP=1), không phải hàn lại.
- * Breadboard 23/11 (tests/target/ecu3_io_check): SW3 ngược quy ước mặt trước. */
+ * Breadboard 23/11 và PCB 07/12 (tests/target/ecu3_io_check): SW3 ngược quy ước mặt trước. Xoay công tắc 180°
+ * không đổi được chiều (do đòn bẩy), trên PCB công tắc hàn thẳng nên không đảo dây J10 được -> bật cờ = 1.
+ * Bọc #ifndef: unit test truyền -DSWC_BODY_TURN_SWAP=0U / 1U để kiểm cả hai giá trị. */
 #ifndef SWC_BODY_TURN_SWAP
-#define SWC_BODY_TURN_SWAP   0U   /* 0: chân 1 (PB12) = trái;  1: chân 3 (PB13) = trái */
+#define SWC_BODY_TURN_SWAP   1U   /* 0: chân 1 (PB12) = trái;  1: chân 3 (PB13) = trái */
 #endif
 #ifndef SWC_BODY_HEAD_SWAP
 #define SWC_BODY_HEAD_SWAP   0U   /* 0: chân 1 (PB15) = cos;   1: chân 3 (PA8) = cos  */
