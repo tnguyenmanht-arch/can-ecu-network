@@ -149,3 +149,53 @@ Nạp: F407 `bus2_f407_rx_exe.bin` @ 0x08000000 (Device ID 0x413), F103 `build/e
 
 Ghi chú: biến trở ở 0,17 V cho ADC ~211 (< 300 → 0 %, > 100 → không SNA).
 Mục 9 (`err` 0, TEC 0, `tx_busy` đứng yên) đã có ở bảng phía ECU2.
+
+## Kết quả — PCB 07/12/2026
+
+**07/12/2026 — ĐẠT trên bus thật với PCB ECU2 (mục 1–6, 8 của bảng trên; rút nguồn node nhận; nhiệt SN65HVD230). Mục 7 vẫn chưa kiểm được.**
+Kết quả 23/11 ở trên (breadboard) giữ nguyên để so sánh.
+
+Phần cứng: board Yahboom F103 cắm trên **PCB ECU2**, cấp 5 V qua **J13**, USB-C rút ra. Jumper **TERM** trên PCB cắm (ECU2 ở đầu bus),
+trở "121" trên module SN65HVD230 **đã gỡ**; đầu kia là Hiwonder (R23 cố định). CANH, CANL, GND nối từ rail ECU2 sang cổng CAN của Hiwonder.
+Tắt nguồn đo CANH–CANL = **63 Ω**. Một ST-Link, chuyển qua lại giữa 2 board (tắt nguồn rồi mới cắm/rút dây).
+
+Build và nạp (STM32CubeIDE 2.3.0, arm-none-eabi-gcc 14.3.1; `scripts/` tự tìm CubeIDE):
+
+- `scripts/f103_build.sh ecu2_pedal`: 0 cảnh báo; FLASH 3972 B, RAM 1672 B; `g_ecu2` vẫn ở `0x20000020`
+- `scripts/stlink.sh id` → Device ID 0x410; `scripts/stlink.sh flash ecu2_pedal/build/ecu2_pedal.elf` 18:56:52, `Download verified successfully`
+- F407 **không nạp lại**. Máy không còn `bus2_f407_rx_exe.bin` (bị gitignore, repo clone lại) để so từng byte Flash, nên nhận diện chương trình
+  bằng cách đọc (bằng chứng gián tiếp): Device ID 0x413; `-halt … -run` đọc CAN1: BTR `0x001A0005`, MCR `0x00010040` (ABOM),
+  `FM1R` = `FA1R` = 1, `FS1R` = 0, bộ lọc bank 0 `0x10001000` (danh sách 16 bit, ID 0x080), IER `0x2` (FMPIE0), `NVIC->ISER0` bit 20;
+  trong RAM có alarm chu kỳ 100 tick (`Alarm_Esr`) → khớp `bus2_f407_rx` bản GĐ 5
+
+Đọc: ECU2 `-r32 0x20000020 0x30 -r32 0x40006400 0x20` (HOTPLUG); F407 `-r32 0x20000B00 0x24` (HOTPLUG; `s_rx_data` ở `0x20000B18`, `s_rx_id` ở `0x20000B20`).
+
+| # | Làm | Đọc được | Kết luận |
+|---|---|---|---|
+| 1 | để yên | F407 (19:03:46 → 19:03:56, 10,5 s): `g_rx_ok` 922 → 1445, `g_rx_isr` 922 → 1445 (**+523 ≈ 49,8 khung/s**), `s_rx_id` 0x080, `g_esr` 0, `g_act_err` 0, `g_init_err` 0. ECU2 (18:57:03 / 18:57:06): `magic` 0x50454431, `err` 0, `overrun` 0, `tx_busy` 0, ESR 0, TSR `0x1C000003`, BTR `0x00050008` | ĐẠT |
+| 2 | ga hết đầu thấp / hết cỡ | byte 0 = `00` (19:04:38) / `C8` (19:05:02) | ĐẠT |
+| 3 | ga ở giữa, đồng hồ J7 OUT = **1,39 V** | byte 0 = `53` (83), 3 lần đọc giống nhau (19:06:07). Tính: 1,39 V → ADC ≈ 1725 → (1725 − 300) / 3450 × 200 ≈ 82,6 | ĐẠT |
+| 3b | vặn từ từ từ giữa về đầu thấp (~12 s) | 19:06:38–50: `53 52 51 4D 48 42 40 3B 35 2D 29 26 21 1E 1C 18 16 12 0F 0B 07 03 00`, giảm đều, không tăng ngược, không lọt `FF`; `g_esr` 0 suốt lúc đo | ĐẠT |
+| 4 | rút dây OUT ở J7 (ga đang `70`) | byte 0 = **`FF`** (19:10:27), byte 1, 2 không đổi; cắm lại → `70` (19:11:45) | ĐẠT |
+| 5 | giữ phanh / thả | byte 1 = `01` (19:07:08) / `00` (19:07:19) | ĐẠT |
+| 6 | P, R, N, D | byte 2 = `00` (19:07:52), `01` (19:08:03), `02` (19:08:12, 4 lần đọc ổn định), `03` (19:08:23) | ĐẠT, lần đầu ở cả 4 nấc |
+| 7 | xoay nhanh P → R | — | **chưa kiểm được**, vẫn chờ `candump` Jetson |
+| 8 | nấc trống (nấc 5) | byte 2 = `07` (19:08:37) | ĐẠT (giá trị) |
+
+Rút nguồn node nhận (đọc ECU2, ST-Link ở F103; bật Hiwonder trước rồi mới cấp J13):
+
+| Bước | Giờ | Đọc được | Kết luận |
+|---|---|---|---|
+| Mốc | 19:15:29 / 19:15:33 | ESR 0, TSR `0x1C000003`, `tx_busy` 0, `tick_ms` 7856 → 11256 | — |
+| Rút nguồn Hiwonder | 19:16:13 / 19:16:17 | ESR **`0x00800033`**: TEC 128, LEC 3 (ACK), EPVF 1, **BOFF 0**; TSR `0x82000008` (TERR0, 3 mailbox bận); `tx_busy` 361 → 703 (+342 / 3,4 s); `err` 0, `overrun` 0 | ĐẠT |
+| Cấp lại Hiwonder | 19:16:31 / 19:16:34 | ESR 0; TSR `0x1C030303` (TXOK0/1/2); `tx_busy` đứng yên 1663; `tick_ms` 51866 → 55285 → 69360 → 72811 liền mạch (F103 **không reset**); **LED PE10 nháy lại** | ĐẠT |
+| Nhiệt SN65HVD230 | sau ~20 phút chạy (lần chạy liên tục cuối ~2 phút) | Thắng chạm tay: **mát** | ĐẠT |
+
+So với 23/11 (breadboard):
+
+- Tốc độ khung như cũ (~50 khung/s; 23/11: +518 / 10,4 s). `g_act_err` = 0 (23/11: 2) vì lần này ECU2 bật sau F407, không có khung dồn trong FIFO0 trước `StartupHook`
+- Ga giữa `53` ở 1,39 V (23/11: `52`/`53` ở 1,38 V); vặn từ từ giảm đều như cũ
+- Rút nguồn node nhận: ESR, TSR và tốc độ tăng `tx_busy` **giống hệt** 23/11 (`0x00800033`, `0x82000008`, +340 / 3,4 s, cấp lại `0x1C030303`)
+- Số: đạt ngay lần đầu cả 4 nấc (23/11: R lần đầu ra `07` do dây). Đường N (PA5) từng chập chờn ở `ecu2_io_check` 07/12, lần này không gặp; vẫn chưa sửa
+- Mới: F407 khởi động lại trong lúc ECU2 đang gửi liên tục không có ACK vẫn nhận lại bình thường (LED nháy) → cách bật ngắt trong `StartupHook` (16/11) vẫn đúng.
+  Sau lần khởi động lại này chỉ quan sát LED, **chưa đọc bộ đếm phía F407** (ST-Link đang ở ECU2)
