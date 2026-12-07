@@ -8,7 +8,17 @@
 # Tim CLI bang vong for (khong dung ls: ls cua Git Bash co the them dau * vao ten file .exe).
 set -euo pipefail
 
-CUBE="${CUBEIDE_PLUGINS:-/c/ST/STM32CubeIDE_2.1.1/STM32CubeIDE/plugins}"
+# Thu muc plugins cua CubeIDE: lay tu bien CUBEIDE_PLUGINS; khong dat thi tu tim
+# /c/ST/STM32CubeIDE_*/STM32CubeIDE/plugins, chon ban moi nhat (sort -V: 2.10.0 > 2.3.0).
+if [ -z "${CUBEIDE_PLUGINS:-}" ]; then
+  FOUND=""
+  for d in /c/ST/STM32CubeIDE_*/STM32CubeIDE/plugins; do
+    if [ -d "$d" ]; then FOUND="$FOUND$d"$'\n'; fi
+  done
+  CUBEIDE_PLUGINS="$(printf '%s' "$FOUND" | sort -V | tail -n 1)"
+  [ -n "$CUBEIDE_PLUGINS" ] || { echo "Khong tim thay /c/ST/STM32CubeIDE_*/STM32CubeIDE/plugins; dat bien CUBEIDE_PLUGINS" >&2; exit 1; }
+fi
+CUBE="$CUBEIDE_PLUGINS"
 CLI=""
 for f in "$CUBE"/com.st.stm32cube.ide.mcu.externaltools.cubeprogrammer.win32_*/tools/bin/STM32_Programmer_CLI.exe; do
   if [ -f "$f" ]; then CLI="$f"; fi
