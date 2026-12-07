@@ -108,6 +108,10 @@ So với lần 1 (breadboard):
 - Chiều SW4, SW5 giống breadboard; không gặp lỗi tiếp xúc
 
 Việc còn lại:
-- **SW3 ngược chiều** so với quy ước mặt trước. Firmware đúng bảng chân (PB12 trái, PB13 phải); chờ lắp PCB rồi kiểm lại,
-  nếu vẫn ngược thì đảo dây chân 1 ↔ 3 ở J10 (không sửa code, giữ khớp `docs/hardware-pinmap.md`).
+- **SW3 ngược chiều** so với quy ước mặt trước, đã kiểm lại trên PCB 07/12: **vẫn ngược**. Nguyên nhân là **cơ khí của công tắc gạt**:
+  cần gạt là đòn bẩy xoay quanh trục giữa, gạt sang trái thì tiếp điểm phía phải đóng. Xoay công tắc 180° không đổi được chiều.
+  Trên PCB công tắc hàn thẳng nên **không đảo dây chân 1 ↔ 3 ở J10 được** (phương án cũ bỏ).
+  Giải pháp: bật cờ **`SWC_BODY_TURN_SWAP`** (`ecu3_body/swc/SwcBody.h`; 1 = chân 3 PB13 là trái) trong firmware `ecu3_body`.
+  Bảng chân `docs/hardware-pinmap.md` (PB12 trái, PB13 phải) và `ecu3_io_check` giữ nguyên; `ecu3_io_check` báo theo chân nên vẫn ngược.
+  Chưa bật cờ; bật xong phải chạy lại unit test `tests/host/swc_body` và kiểm lại xi-nhan trên bus (B2, B3 của `ecu3_body/README.md`).
 - **SW5**: trái = pha, phải = cos (quy ước, chưa chốt chiều).
