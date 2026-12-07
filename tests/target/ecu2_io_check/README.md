@@ -1,4 +1,4 @@
-# ecu2_io_check — kiểm đầu vào ECU2 trên breadboard (GĐ 6, bước 2)
+# ecu2_io_check — kiểm đầu vào ECU2 trên breadboard và PCB (GĐ 6, bước 2)
 
 Đọc phần cứng ECU2 **không qua CAN**: biến trở ga (PA1, ADC), nút phanh (PA2), công tắc xoay P/R/N/D (PA3–PA6).
 Mục đích: chắc chắn chip đọc đúng mạch đã lắp trước khi ghép với COM/CAN và trước khi đặt in PCB.
@@ -20,6 +20,7 @@ scripts/f103_build.sh tests/target/ecu2_io_check
 ```
 
 Build thử 23/11 (arm-none-eabi-gcc 13.2.1): 0 cảnh báo; FLASH 1828 B, RAM 1624 B; `g_io` ở `0x20000020`.
+Build 07/12 (gcc 14.3.1 của STM32CubeIDE 2.3.0): 0 cảnh báo; FLASH 1744 B, RAM 1624 B; `g_io` vẫn ở `0x20000020`.
 Build bằng gcc của STM32CubeIDE địa chỉ có thể khác → kiểm lại:
 
 ```bash
@@ -76,6 +77,10 @@ VDDA thật khác 3300 mV giả định (mỗi 1 % ≈ 31 mV ở 3,1 V) và sai 
 
 ## Kết quả
 
+Hai lần test: lần 1 trên breadboard (23/11), lần 2 trên PCB ECU2 (07/12). Giữ cả hai để so sánh.
+
+### Lần 1 — breadboard
+
 **23/11/2026 — ĐẠT cả 8 mục.** Board Yahboom F103 (board 1), cấp điện qua USB-C từ laptop (rút sạc), ST-Link SWDIO/SWCLK/GND.
 `scripts/stlink.sh id`: Device ID 0x410. Nạp 13:56:38 (`scripts/stlink.sh flash …`): `Download verified successfully`.
 `g_io` ở `0x20000020` (kiểm trong `build/ecu2_io_check.map`). Đọc bằng `scripts/stlink.sh read 0x20000020 0x34` (HOTPLUG, không halt).
@@ -95,3 +100,38 @@ VDDA thật khác 3300 mV giả định (mỗi 1 % ≈ 31 mV ở 3,1 V) và sai 
 Ghi chú:
 - Mục 7, lần đọc đầu ở nấc P (14:01:56–14:02:06) ra `gear_bits` = 0, `gear` = 7: **tuột dây** công tắc số. Thắng cắm lại thì đạt. Trong lúc dây chập chờn `gear_changes` lên 11; sau đó mỗi lần xoay một nấc tăng +1…+3 (lúc qua giữa hai nấc không chân nào chạm GND nên có `gear` = 7 thoáng qua). `gear_changes` không nằm trong tiêu chí
 - Từ mục 4 trở đi dây OUT của biến trở chưa cắm lại PA1 (`adc_raw` 0–1); không ảnh hưởng mục 5–8. `adc_min` về 0 từ lúc rút dây ở mục 4
+
+### Lần 2 — PCB ECU2
+
+**07/12/2026 — ĐẠT cả 8 mục.** PCB ECU2 vừa hàn xong, đã qua đo nguội và đo điện áp. Board Yahboom F103 cắm trên PCB,
+cấp **5 V qua J13** (USB-C của Yahboom rút ra), ST-Link chỉ nối SWDIO/SWCLK/GND, laptop rút sạc.
+Máy vừa cài lại Windows: **STM32CubeIDE 2.3.0** (STM32CubeProgrammer v2.24.0, arm-none-eabi-gcc 14.3.1).
+`scripts/stlink.sh id`: Device ID 0x410, đo 3,33 V. Nạp 18:08:57 (`scripts/stlink.sh flash …`): `Download verified successfully`.
+Đọc bằng `scripts/stlink.sh read 0x20000020 0x34` (HOTPLUG, không halt). `err` = 0 và `overrun` = 0 ở mọi lần đọc
+(lần cuối 18:33:45, `tick_ms` = 1487059, board đã chạy ~25 phút). Mục 2–3: đo bằng đồng hồ ở **J7 OUT** so với GND.
+
+| # | Giờ đọc | Số đọc | Tiêu chí | |
+|---|---|---|---|---|
+| 1 | 18:09:06.126 / 18:09:06.680 | `magic` = `0x45435532`, `err` = 0, `tick_ms` 7914 → 8468 (+554 trong ~0,554 s), `overrun` = 0 | như bảng trên | ✅ ĐẠT |
+| 2 | 18:11:06.373 | `adc_min` = 202 → **162 mV** (đồng hồ 0,16 V, lệch 2 mV); `adc_max` = 3872 → **3120 mV** (đồng hồ 3,13 V, lệch 10 mV) | lệch ≤ 50 mV | ✅ ĐẠT |
+| 3 | 18:13:00.325 / 18:13:00.620 | `adc_raw` 2306 / 2305, `adc_mv` = **1858 mV**; đồng hồ J7 OUT = **1,85 V** (lệch 8 mV) | lệch ≤ 50 mV | ✅ ĐẠT |
+| 4 | 18:21:57.437 / 18:21:57.770 | rút dây OUT ở J7: `adc_raw` = 0, `adc_mv` = **0 mV** | < 50 mV | ✅ ĐẠT |
+| 5 | 18:22:42.566 / 18:22:51.340 | giữ nút: `brake` = **1**; thả: `brake` = **0** | 1 / 0 | ✅ ĐẠT |
+| 6 | 18:23:22.486 | `brake_presses` 1 → **11** sau 10 lần bấm | tăng đúng 10 | ✅ ĐẠT |
+| 7 | P 18:32:06.878, R 18:32:20.974, N 18:33:08.250, D 18:33:27.575 | `gear_bits`/`gear`: P **1/0**, R **2/1**, N **4/2**, D **8/3** | 1/0, 2/1, 4/2, 8/3 | ✅ ĐẠT |
+| 8 | 18:33:44.360 | nấc 5 (trống): `gear_bits` = 0, `gear` = **7** | 7 | ✅ ĐẠT |
+
+Ghi chú:
+- Mục 4: cắm lại dây OUT ngay sau khi đọc (mục 5 đọc lại `adc_mv` = 1857 mV, đúng vị trí giữa như mục 3). `adc_min` về 0 từ lúc rút dây
+- Mục 7, lần đọc đầu ở "P" (18:30:22) ra `gear_bits` = 0, `gear` = 7: công tắc đang ở **nấc trống**, không phải lỗi mạch. Vặn về nấc 1 thì đạt 1/0
+- Mục 7, **nấc N chập chờn**: lần đầu (18:32:38) ra `gear_bits` = 0, `gear` = 7, và `gear_changes` nhảy 19 → 35 (+16) chỉ trong một lần xoay một nấc,
+  tức chân PA5 lúc chạm GND lúc không. Xử lý: vặn công tắc **vào hẳn khấc** N và **ấn chặt đầu dupont ở J9 chân 4** và ở chân tương ứng của RS26.
+  Sau đó 3 lần đọc liên tiếp (18:33:08.250 / .540 / .839) đều 4/2, `gear_changes` đứng yên ở 54. **Còn phải kiểm đầu dupont / mối hàn J9 chân 4 (PA5)**
+- Mục 7, nấc D: 2 lần đọc đầu (18:33:23.612 / .915) ra 0/7 do đọc ngay lúc đang xoay, chưa vào hẳn khấc. Từ 18:33:24.212 trở đi 6 lần đọc liên tiếp đều 8/3,
+  `gear_changes` đứng yên ở 58. `gear_changes` cuối cùng = 59, không nằm trong tiêu chí
+
+So với lần 1 (breadboard):
+- ADC lệch đồng hồ **2–10 mV** (breadboard 2–9 mV); dải `adc_min`/`adc_max` 162/3120 mV gần như trùng breadboard 164/3121 mV
+- Hai lần đọc liên tiếp ở vị trí giữa chỉ khác 1 LSB (tụ 100 nF trên PCB lọc tốt)
+- Lỗi tiếp xúc vẫn nằm ở dây công tắc số (breadboard: tuột dây ở P; PCB: chập chờn ở N)
+- Build bằng gcc 14.3.1 nhỏ hơn 84 B FLASH so với gcc 13.2.1; địa chỉ `g_io` không đổi

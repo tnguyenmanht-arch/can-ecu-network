@@ -24,7 +24,7 @@ Nhận: ngắt CAN RX0 -> Can_IsrRx -> CanIf (lọc 0x080, 0x100, 0x500) -> Com_
 | `swc/SwcBody.c/.h` | logic SWC, C thuần — unit test trên PC: `tests/host/swc_body` |
 | `gen/` | bảng COM/CanIf + RTE do comgen sinh (không sửa tay) |
 
-Phần cứng đã kiểm riêng: `tests/target/ecu3_io_check` (23/11, đạt 7/7).
+Phần cứng đã kiểm riêng: `tests/target/ecu3_io_check` (breadboard 23/11 và PCB 07/12, cả hai đạt 7/7).
 
 ## Quy tắc của SWC (chi tiết: đầu file `swc/SwcBody.c`)
 
@@ -38,16 +38,32 @@ Phần cứng đã kiểm riêng: `tests/target/ecu3_io_check` (23/11, đạt 7/
 | Lệnh app | lệnh mới = counter 0–14 khác echo; mở bị **từ chối khi > 15 km/h**; đã đúng trạng thái → AlreadyInState; echo cập nhật cả khi từ chối |
 | Tự khoá | sườn lên qua 15 km/h → khoá **một lần**; chỉ tự khoá lại sau khi < 10 km/h |
 | Mất VehSpeed | không tự khoá, không chặn mở |
-| Đảo chiều công tắc | `SWC_BODY_TURN_SWAP`, `SWC_BODY_HEAD_SWAP` trong `SwcBody.h` (chỉnh sau khi lắp PCB) |
+| Đảo chiều công tắc | `SWC_BODY_TURN_SWAP`, `SWC_BODY_HEAD_SWAP` trong `SwcBody.h`. **Từ PCB 07/12: `SWC_BODY_TURN_SWAP = 1`** (PB13 = trái), `SWC_BODY_HEAD_SWAP = 0`. Xem mục dưới |
+
+### Cấu hình cho PCB (07/12/2026): `SWC_BODY_TURN_SWAP = 1`
+
+- SW3 (xi-nhan) ngược quy ước mặt trước (mặt có chữ ON-OFF-ON, chữ đọc xuôi) ở cả breadboard 23/11 và **PCB ECU3 07/12**
+  (`tests/target/ecu3_io_check`, lần 2): gạt trái → PB13, gạt phải → PB12.
+- Nguyên nhân là **cơ khí của công tắc gạt**: cần gạt là đòn bẩy xoay quanh trục giữa, gạt sang trái thì tiếp điểm phía phải đóng.
+  Xoay công tắc 180° không đổi được chiều. Trên PCB công tắc hàn thẳng nên **không đảo dây chân 1 ↔ 3 ở J10 được**.
+- Vì vậy đảo trong firmware: `ecu3_body/swc/SwcBody.h` đặt `SWC_BODY_TURN_SWAP = 1U` (bọc `#ifndef`, truyền `-D` được khi cần).
+  Bảng chân `docs/hardware-pinmap.md` (PB12 = SW3 chân 1, PB13 = SW3 chân 3) giữ nguyên.
+- Kết quả 23/11 ở mục "Kết quả" chạy với cờ = 0 trên breadboard. **Với cờ = 1 chưa kiểm trên bus**: phải nạp lại và kiểm B2, B3 (gạt trái → `TurnLeft`, LED PB0).
+- SW5 (đèn pha) giữ `SWC_BODY_HEAD_SWAP = 0` (phải = cos, trái = pha), chiều chưa chốt.
 
 ## Build và unit test
 
 ```bash
-make -C tests/host/swc_body run          # 263/263
+make -C tests/host/swc_body run          # 263/263, cờ theo SwcBody.h
+make -C tests/host/swc_body run-swap     # chạy cả SWC_BODY_TURN_SWAP = 0 và = 1, mỗi lần 263/263
 scripts/f103_build.sh ecu3_body
 ```
 
+Windows: dùng `mingw32-make` thay `make` (gcc của WinLibs).
 Build 23/11 (gcc của STM32CubeIDE): 0 cảnh báo; FLASH 5368 B, RAM 1728 B; `g_ecu3` ở `0x20000020`.
+Build 07/12 (cờ = 1; STM32CubeIDE 2.3.0, gcc 14.3.1): 0 cảnh báo; FLASH 5368 B, RAM 1728 B; `g_ecu3` ở `0x20000020`. **Chưa nạp.**
+Unit test 07/12 (WinLibs gcc 16.1.0): `run` 263/263 (cờ = 1); `run-swap` 263/263 với cờ = 0 và 263/263 với cờ = 1.
+Thử cố ý cho test và SWC lệch cờ (SWC = 1, test = 0): 158/263, lỗi đúng ở các kiểm tra trái/phải → test có bắt được chiều sai.
 Mô phỏng chuỗi COM → SWC → COM trên PC (cửa mở, gạt trái, đèn pha, lệnh app khoá counter 5):
 0x300 = `01 01 02 00 00 00 00 00`, 0x310 = `01 00 05 00 00 00 00 00` — trùng cantools.
 
