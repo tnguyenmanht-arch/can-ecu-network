@@ -170,3 +170,56 @@ Ghi nhận khác:
 
 **Chưa kiểm: đèn phanh theo Pedal 0x080 (mục 2, 9 bảng ECU2 ↔ ECU3) và lệnh app 0x500 → chờ ECU2 / Jetson.**
 Logic lệnh app đã kiểm bằng unit test (UT-BODY-06 … 09).
+(Đèn phanh theo Pedal đã kiểm ở "Bus 3 node 07/12" dưới đây.)
+
+## Kết quả — Bus 3 node 07/12/2026
+
+**07/12/2026 — ĐẠT 6/6 mục.** Kết quả 23/11 ở trên (phương án B, breadboard, cờ = 0) giữ nguyên để so sánh.
+
+Bus: **Hiwonder F407** (`bus2_f407_rx`, R23 cố định, đầu bus) — **ECU2 PCB** (`ecu2_pedal`, TERM rút) — **ECU3 PCB** (TERM cắm, đầu bus).
+Tắt nguồn đo CANH–CANL = **60 Ω**. ECU2, ECU3 cấp 5 V qua J13 bằng **2 dây riêng từ cùng một nguồn**; USB-C rút; GND bus chung; laptop rút sạc.
+Một ST-Link, chuyển ECU3 → ECU2 → F407. STM32CubeIDE 2.3.0 (gcc 14.3.1).
+
+Nạp: chỉ ECU3. Trước khi nạp đọc `0x20000020` = `0x45435533` (`ecu3_io_check`) để chắc là board ECU3. `scripts/stlink.sh flash ecu3_body/build/ecu3_body.elf`
+22:01:13 (Device ID 0x410), `Download verified successfully`. Bản trên `main` (`SWC_BODY_TURN_SWAP = 1`); build 0 cảnh báo, FLASH 5368 B, RAM 1728 B.
+ECU2 (`ecu2_pedal`) và F407 (`bus2_f407_rx`) không nạp lại. Đọc `g_ecu3` + CAN1 0x40006400 bằng HOTPLUG.
+
+| # | Mục | Đọc được | Kết luận |
+|---|---|---|---|
+| 1 | ESR 3 node; F407 nhận 0x080 | **ECU3** (22:01:24 / 22:01:35): `err` 0, ESR 0 (TEC = REC = 0, LEC 0), TSR `0x1C000303`, BTR `0x00050008`, `tx_busy` 0, `rx_isr` 514 → 1062 (+548 / 10,9 s ≈ 50/s), `rx_unknown` 0, `brake` mã 0. **ECU2** (22:20:49 / 22:21:00): `err` 0, ESR 0, TSR `0x1C030303`, BTR `0x00050008`, `tx_busy` đứng yên 249. **F407** (`-r32 0x20000B00 0x24`): `g_rx_ok` = `g_rx_isr` 506 → 1043 (**+537 / 10,74 s ≈ 50,0 khung/s**), `g_esr` 0, `g_act_err` 0, `g_init_err` 0, ID 0x080 | ĐẠT |
+| 2 | B2/B3 với cờ = 1 | trái: `pins` 0x02 (PB13) → `TurnL` 1, `TurnR` 0, `leds` bit 0 đổi 0/1, **vàng trái** nháy (22:03:39). Phải: `pins` 0x01 (PB12) → `TurnR` 1, `leds` bit 1 đổi 0/1, **vàng phải** nháy (22:04:48). Đếm tay: **46 lần / 30 s = 92 lần/phút** (lý thuyết 91; 23/11: 94) | ĐẠT |
+| 3 | phanh ECU2 → đèn phanh ECU3 (mới) | giữ phanh trên ECU2: ECU3 `brake` 1 mã 0, `leds` 0x4, **đỏ sáng** (22:05:13); thả: `brake` 0 mã 0, đỏ tắt (22:05:25) | ĐẠT |
+| 4 | mất ECU2 khi đang phanh | xem cách thử dưới. Rút: đỏ **tắt ngay**; `brake` giá trị 1 (giá trị cuối) **mã 2** (mất khung); `leds` 0x0; `rx_isr` đứng yên 3924; ESR ECU3 0 (F407 vẫn ACK); `tick` liên tục (22:11:10 / 22:11:14). Cắm lại: mã 0, `rx_isr` +303 / 6,1 s, ECU3 không reset (22:13:21 / 22:13:27) | ĐẠT, đúng thiết kế (`SwcBody.c`: mất Pedal quá 100 ms → tắt; COM timeout 0x080 = 100 ms) |
+| 5 | B4–B9 | B4: SW4 phải `pins` 0x04 → `DoorFL` 1; trái → 0. B5: SW5 phải / giữa / trái → `Headlight` 1 / 0 / 2. B6: nút lần 1 `LockState` 1, `LockSource` 2, xanh sáng; lần 2 `LockState` 0, xanh tắt. B7: `speed` mã 2, không tự khoá. B8/B9: xem bảng dưới | ĐẠT |
+| 6 | nhiệt SN65HVD230 | ECU2 và ECU3: Thắng chạm tay — **mát** (ECU3 chạy liên tục ~9 phút từ 22:10) | ĐẠT |
+
+Cách thử mất ECU2 (mục 4): ECU2 và ECU3 lấy 5 V từ **cùng một nguồn** → ngắt nguồn chung làm **ECU3 tắt theo**.
+Lần thử đầu (22:07) ngắt nguồn chung: đèn đỏ tắt vì ECU3 mất điện, ST-Link mất kết nối → **không dùng kết quả này**.
+Làm lại: chỉ **tháo dây +5 V ở J13 của ECU2**, giữ GND và dây CAN; ECU3 vẫn có điện từ J13 của nó.
+
+Tự phục hồi bus (B8/B9) trên bus 3 node — rút F407 thì ECU2 vẫn ACK cho ECU3, nên kiểm thêm bước rút cả hai:
+
+| Bước | Giờ | Đọc ECU3 | Kết luận |
+|---|---|---|---|
+| (a) rút nguồn F407 | 22:17:23 / 22:17:27 | ESR 0, TSR `0x1C000303`, `tx_busy` 0, `rx_isr` +197 / 3,9 s (vẫn nhận Pedal) | ĐẠT (ECU2 ACK) |
+| (b) tháo thêm +5 V ECU2 | 22:18:06 / 22:18:10 | ESR TEC **128**, LEC 3, BOFF 0; TSR `0x82000808`; `tx_busy` 1117 → 1915 (+798 / 4,0 s ≈ 200/s, như 23/11); `brake` mã 2 | ĐẠT |
+| (c) cấp lại F407 | 22:18:33 / 22:18:37 | TEC 19 → **0**; TSR `0x1C030303`; `tx_busy` đứng yên 5413; `tick` liên tục (không reset) | ĐẠT |
+| (d) cắm lại +5 V ECU2 | 22:19:10 / 22:19:16 | `brake` mã 0; `rx_isr` +302 / 6,1 s; ESR 0; `tx_busy` 5413 | ĐẠT |
+
+Ghi nhận khác:
+- `overrun` 0, `rx_unknown` 0, `err` 0 ở mọi lần đọc ECU3. Không lần đọc mailbox nào bắt được 0x300 khi đang gạt xi-nhan (mb0/mb1 đều đang chứa 0x310), nên B2/B3 lấy theo `body` trong `g_ecu3`;
+  khi đọc ở B6, mb0 = 0x300 `00 00 00 00…` khớp trạng thái công tắc
+- Cửa (SW4) không có LED: trong `ecu3_body` LED đỏ PB10 là **đèn phanh**, chỉ `ecu3_io_check` dùng nó báo cửa
+- LED PE10 trên F407 tắt khi ECU2 mất nguồn: bộ lọc `bus2_f407_rx` chỉ nhận 0x080; 0x300/0x310 của ECU3 vẫn được ACK (TEC ECU3 = 0) nhưng bị lọc bỏ
+- ECU2 (không thuộc tiêu chí): 22:21 công tắc ở P mà `gear_low` 0 (`gear` 7), 22:24 khung đã ra số 0 (có thể chưa vào hẳn khấc; không phải đường N đã biết).
+  Ga 111 (22:20) → 200 (22:24), có thể chạm núm khi chuyển dây
+- Lần đo F407 đầu tiên (22:24:04 → 22:24:15) chỉ +151 / 10,8 s vì ECU2 được cấp nguồn sau F407 ~7 s; đo lại khi cả hai đã chạy: ~50/s
+
+### Việc còn mở
+
+- **`LockSource` tự nhảy 3 → 2 (nút) lúc 22:01–22:05**, `LockState` vẫn 0, trong khi Thắng **không bấm nút khoá**. Theo `SwcBody.c`, `LockSource` = 2 chỉ được đặt khi PA7
+  được nhận là bấm (sau chống dội 30 ms); `LockState` = 0 nghĩa là số lần nhận là chẵn. Sau khi ECU3 khởi động lại (22:10) không lặp lại, B6 đếm đúng.
+  23/11 cũng có 3 → 2 giữa B3 và B4, khi đó ghi là bấm nhầm lúc gạt công tắc. **Chưa rõ nguyên nhân** (chạm tay khi gạt SW3 cạnh nút, hay nhiễu PA7).
+- **Kế hoạch kiểm:** để ECU3 chạy yên 30 phút, không chạm công tắc/nút, rồi đọc lại. `g_ecu3` **không có bộ đếm nút riêng**: đọc `lock` (+0x18) —
+  `LockSource` còn 3 (SNA lúc khởi động) là không có lần nhận bấm nào; = 2 là có (LockState cho biết chẵn/lẻ). Muốn đếm chính xác số lần
+  cần thêm bộ đếm sườn PA7 vào `g_ecu3` (sửa `main.c`, chưa làm).
