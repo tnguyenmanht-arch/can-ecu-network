@@ -9,7 +9,17 @@ Trampoline là hệ điều hành OSEK chạy trên ECU1 (board Hiwonder, STM32F
 | Trampoline | **submodule `third_party/trampoline`**, trỏ tới fork `tnguyenmanht-arch/trampoline`, branch **`amr-f407`** | Upstream `ff28702` cộng 2 commit vá (mục 4). Mỗi repo dùng Trampoline (repo này, và sau này `amr_ws`) ghim một commit của fork |
 | goil 3.1.16 | `third_party/trampoline/goil/makefile-unix/goil.exe` | Tự build từ source (mục 2). Không commit vào git |
 | GCC cho máy tính | WinLibs GCC 16.1, `C:\winlibs\...\mingw64\bin` | goil cần C++17 (MinGW 6.3 cũ không build được) và cần DLL runtime của WinLibs khi chạy |
-| GCC cho ARM | GNU Tools for STM32 14.3 (có sẵn trong CubeIDE 2.1.1) | Dùng chung với `f407_bringup` |
+| GCC cho ARM | GNU Tools for STM32 14.3 (có sẵn trong CubeIDE; máy hiện tại là 2.3.0) | Dùng chung với `f407_bringup`. `scripts/trampoline_build.sh` tự tìm bản CubeIDE mới nhất trong `C:\ST`; muốn chọn bản khác thì đặt biến `ARM_BIN` |
+| Python 3 | 3.12.10, cài cho riêng user: `%LOCALAPPDATA%\Programs\Python\Python312` | Cần để build goil và chạy `make.py`. Script gọi `python`, nếu không được thì `py -3`. **Không dùng `python3`**: trên Windows nó là alias Microsoft Store (stub, không chạy) |
+
+### Cài lại sau khi cài lại Windows (08/12/2026)
+
+- **Python: KHÔNG cài qua winget.** Trên máy này `winget install Python.Python.3.12` treo mãi (2 lần, mỗi lần hơn 10 phút). Log winget dừng sau dòng `Did not find extension: PFN = Microsoft.Winget.Source_8wekyb3d8bbwe, ID = IndexDB`: máy chưa có gói nguồn `Microsoft.Winget.Source` và winget kẹt khi cài nó (mạng vẫn bình thường). Cách đã dùng:
+  1. Tải bộ cài chính thức từ python.org. **3.12.10 là bản 3.12 cuối cùng còn bộ cài Windows**; từ 3.12.11 trở đi chỉ có mã nguồn.
+  2. Kiểm chữ ký: `Get-AuthenticodeSignature python-3.12.10-amd64.exe` → `Status = Valid`, `CN=Python Software Foundation`.
+  3. Cài im lặng: `python-3.12.10-amd64.exe /quiet InstallAllUsers=0 PrependPath=1 Include_launcher=1`.
+  4. **Mở shell mới** (hoặc khởi động lại VS Code) để PATH mới có hiệu lực. Shell cũ vẫn gặp stub Store khi gõ `python`.
+- WinLibs GCC 16.1 (`C:\winlibs`) và submodule (`third_party/trampoline`, `CMSIS_5`) vẫn còn trên ổ D/C sau khi cài lại, không phải cài lại. `goil.exe` không được commit nên phải build lại (lần 08/12 mất 83 giây).
 
 ## 2. Clone repo lần đầu
 
@@ -57,6 +67,7 @@ Mỗi app mới cần thêm dòng `<app>/<app>/` vào `.gitignore` cạnh app (t
   arm-none-eabi-objdump -d <app>_exe | awk '/^[0-9a-f]+ <.*>:$/{fn=$2} /\tv[a-z]+/{c[fn]++} END{for(f in c) print c[f], f}'
   ```
   Chỉ được phép thấy các hàm task và `tpl_save/load_context*`.
+- `ecu1_vcu` (2026-12-08): đạt. Lệnh VFP chỉ nằm trong `SwcVcu_Step` (233 lệnh, chạy trong `Task_10ms` có `USEFLOAT`) và 4 hàm `tpl_save/load_context*`. Cả hai nhánh của đường ISR đều không có VFP: `CAN1_RX0_IRQ_Handler` → `tpl_fast_central_interrupt_handler` → …, và `CanRxIsr_function` → `Can_IsrRx` → `CanIf_RxIndication` → `Com_RxIndication`.
 - `fpu_check` (2026-09-30): đạt kiểm tra trên. Lệnh VFP chỉ nằm trong `slow`/`fast` và 4 hàm chuyển ngữ cảnh. Trampoline có ví dụ chính thức làm cùng việc này: `third_party/trampoline/examples/cortex-m/armv7em/stm32l432/Nucleo-32/FPU_test/`.
 
 ## 6. Việc tiếp theo cho ECU1
