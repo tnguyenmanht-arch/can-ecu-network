@@ -4,7 +4,7 @@
 
 Nạp (CHỈ khi Thắng đã xác nhận): `scripts/stlink.sh flash ecu1_vcu/ecu1_vcu_exe`. `STM32_Programmer_CLI` không nhận file thiếu đuôi nên script tự chép sang thư mục tạm với đuôi `.elf` rồi nạp bản chép.
 
-## Biến gỡ lỗi `g_ecu1` (0x20001600, 0x44 byte, đọc HOTPLUG)
+## Biến gỡ lỗi `g_ecu1` (0x20001600, 0x4C byte, đọc HOTPLUG)
 
 | Offset | Trường | Offset | Trường |
 |---|---|---|---|
@@ -16,10 +16,11 @@ Nạp (CHỈ khi Thắng đã xác nhận): `scripts/stlink.sh flash ecu1_vcu/ec
 | +14 | pins (bit0 PD3 thấp, bit1 PE1 thấp) | +38 | txBusy |
 | +18 | accel (raw 0x080) | +3C | rxUnknownId |
 | +1C | gear (raw 0x080) | +40 | CAN1->ESR |
-| +20 | vehicleSpeed (raw) | | |
+| +20 | vehicleSpeed (raw) | +44 | rxFrames (số khung `Can_IsrRx` đọc được, từ bản sau `40854bb`) |
+| | | +48 | isrEmpty (số lần vào ISR mà FIFO rỗng) |
 
 ```bash
-scripts/stlink.sh read 0x20001600 0x44
+scripts/stlink.sh read 0x20001600 0x4C
 ```
 
 ## Kết quả
@@ -65,7 +66,7 @@ Thắng tự test trên bàn, theo dõi bằng `g_ecu1` + candump Jetson + app �
 
 Mẫu đọc lúc 18:28 (xe trôi ở D sau khi nhả ga): 11,87 → 2,96 → 0 km/h trong 31 s (~0,155 m/s², khớp ROLL 0,15); rpm = 80 × km/h; SOC 78,5 % → 389,2 V = 350 + 0,5·SOC; 0x110 trên bus khớp `g_ecu1`.
 
-Sau khi bật lại toàn bộ lúc 21:10 (đọc 21:19): IGN 1, READY 0, SOC 80 % (khởi động lại), ESR 0, rxUnknownId 0, nhưng **`txBusy` = 679** và đứng yên (21:19:56 → 21:20:01 không đổi). Nghi dồn lúc bật nguồn: F407 lên trước khi có node khác ACK → 3 mailbox đầy → `Can_Write` trả BUSY (~11 s × 62 khung/s). Chưa kiểm; lần sau đọc `txBusy` ngay sau khi bật theo thứ tự khác để khẳng định.
+Sau khi bật lại toàn bộ lúc 21:10 (đọc 21:19): IGN 1, READY 0, SOC 80 % (khởi động lại), ESR 0, rxUnknownId 0, nhưng **`txBusy` = 679** và đứng yên (21:19:56 → 21:20:01 không đổi). Nghi dồn lúc bật nguồn: F407 lên trước khi có node khác ACK → 3 mailbox đầy → `Can_Write` trả BUSY (~11 s × 62 khung/s). Đọc lại 21:39:14 và 21:39:24 (cách 10 s, bus đủ 4 node): vẫn 679, không tăng → **do thứ tự bật nguồn: F407 lên trước, không node nào ACK** nên 3 mailbox đầy một lúc. Chạy bình thường thì `txBusy` không tăng.
 
 ### 08/12/2026 — bước 3: tiêm lỗi (build `eb1d725`, không nạp lại) — ĐẠT
 
@@ -120,6 +121,5 @@ Hai điểm đúng spec nhưng cần Thắng quyết (chưa sửa):
 
 ## Việc còn dở
 
-- **ISR CAN gọi gấp đôi số khung** (08/12): `isr` ~120/s trong khi ECU1 nhận 60 khung/s. Nghi ghi `RFOM0` ở cuối ISR là "late write": lệnh ghi tới bxCAN chưa xong khi CPU thoát ngắt, đường IRQ CAN1_RX0 vẫn ở mức cao nên NVIC đặt lại cờ pending và ISR chạy thêm một lần với FIFO rỗng. Lần nạp sau: thêm bộ đếm số khung đọc được (khác với số lần vào ISR) để khẳng định; đúng thì mới sửa `Can_IsrRx` (đọc lại `RF0R` hoặc `__DSB()` trước khi thoát).
+- **ISR CAN gọi gấp đôi số khung** (08/12): `isr` ~120/s trong khi ECU1 nhận 60 khung/s. Nghi ghi `RFOM0` ở cuối ISR là "late write". **Đã sửa (chưa nạp):** `Can_IsrRx` đọc lại `RF0R` + `__DSB()` trước khi thoát và trả số khung đọc được; `g_ecu1.rxFrames` (+44), `g_ecu1.isrEmpty` (+48). Sau khi nạp: mong đợi isr ≈ rxFrames ≈ 60/s, isrEmpty không tăng. Lưu ý: vòng lặp cũ đã đọc `RF0R` sau lần nhả cuối (lượt kiểm FIFO rỗng), nên nếu isrEmpty vẫn tăng thì nguyên nhân khác (ví dụ NVIC giữ cờ chờ) → thử `NVIC_ClearPendingIRQ` sau khi FIFO rỗng.
 - **Cần Thắng quyết (bước 4, 08/12)**: (1) đặt tốc độ = 0 khi `dir` đổi chiều dưới 1 km/h? (2) bắt ga về 0 một lần sau khi số bị chặn tự vào? Cả hai hiện đúng spec; nếu đổi thì sửa spec mục 6.3 + `SwcVcu.c` + unit test.
-- **`txBusy` = 679 sau khi bật lại toàn bộ lúc 21:10** (xem bước 2): kiểm thứ tự bật nguồn.

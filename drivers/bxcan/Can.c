@@ -265,8 +265,9 @@ Std_ReturnType Can_Write(uint16_t id, const uint8_t *data, uint8_t dlc)
  *   F407 (Trampoline): ISR(CanRxIsr) { Can_IsrRx(); }
  *   F103 (không OS)  : void USB_LP_CAN1_RX0_IRQHandler(void) { Can_IsrRx(); }
  * Đọc tối đa 3 khung (độ sâu FIFO) — "chờ phần cứng luôn có giới hạn". Còn sót khung thì
- * ngắt (theo mức, kêu chừng nào FIFO còn khung) sẽ vào lại ngay, không mất khung. */
-void Can_IsrRx(void)
+ * ngắt (theo mức, kêu chừng nào FIFO còn khung) sẽ vào lại ngay, không mất khung.
+ * Trả về số khung đã đọc (0 = vào ngắt mà FIFO rỗng), để ứng dụng đếm. */
+uint8_t Can_IsrRx(void)
 {
     uint16_t id;
     uint8_t  dlc;
@@ -286,4 +287,12 @@ void Can_IsrRx(void)
 
         count++;
     }
+
+    /* Trước khi thoát ngắt: đọc lại RF0R rồi DSB, để lệnh ghi RFOM0 cuối cùng chắc chắn tới bxCAN
+     * và đường IRQ CAN RX0 đã hạ trước khi CPU rời ISR. Nghi vấn 08/12 (ECU1): ghi trễ ("late write")
+     * làm NVIC đặt lại cờ chờ -> vào ISR lần hai với FIFO rỗng (số lần vào ISR = 2 × số khung) */
+    (void)CAN1->RF0R;
+    __DSB();
+
+    return count;
 }

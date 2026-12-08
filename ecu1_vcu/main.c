@@ -59,6 +59,8 @@ typedef struct
     uint32_t txBusy;      /* +0x38  CanIf: lần Can_Write gặp 3 mailbox bận */
     uint32_t rxUnknownId; /* +0x3C  CanIf: khung ID lạ (bộ lọc đúng thì luôn 0) */
     uint32_t esr;         /* +0x40  CAN1->ESR: REC [31:24], TEC [23:16], LEC [6:4], BOFF bit 2 */
+    uint32_t rxFrames;    /* +0x44  số khung Can_IsrRx đọc được (so với isr: bằng nhau = không vào thừa) */
+    uint32_t isrEmpty;    /* +0x48  số lần vào CanRxIsr mà FIFO rỗng (vào thừa) */
 } Ecu1DebugType;
 
 volatile Ecu1DebugType g_ecu1;
@@ -220,8 +222,10 @@ TASK(Task_Heartbeat)
  * KHÔNG float (ISR không lưu ngữ cảnh FPU), không bóc tách tín hiệu. */
 ISR(CanRxIsr)
 {
-    Can_IsrRx();
+    uint8_t n = Can_IsrRx();
     g_ecu1.isr++;
+    g_ecu1.rxFrames += n;
+    if (n == 0U) { g_ecu1.isrEmpty++; }
 }
 
 #define APP_ISR_CanRxIsr_STOP_SEC_CODE
