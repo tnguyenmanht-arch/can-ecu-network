@@ -199,3 +199,24 @@ So với 23/11 (breadboard):
 - Số: đạt ngay lần đầu cả 4 nấc (23/11: R lần đầu ra `07` do dây). Đường N (PA5) từng chập chờn ở `ecu2_io_check` 07/12, lần này không gặp; vẫn chưa sửa
 - Mới: F407 khởi động lại trong lúc ECU2 đang gửi liên tục không có ACK vẫn nhận lại bình thường (LED nháy) → cách bật ngắt trong `StartupHook` (16/11) vẫn đúng.
   Sau lần khởi động lại này chỉ quan sát LED, **chưa đọc bộ đếm phía F407** (ST-Link đang ở ECU2)
+
+## Kết quả — nạp lại với `Can.c` mới (08/12/2026, build từ `main` `97b2d2c`)
+
+`Can.c` mới: `Can_IsrRx` trả số khung đã đọc, đọc lại RF0R + DSB sau vòng đọc FIFO0 (commit `bc2afa6`). ECU2 chỉ gửi 0x080, không bật ngắt nhận nên thay đổi này không làm đổi hành vi. Nạp lại để firmware trên bus khớp với `main`.
+
+Bus lúc nạp: ECU1 (Hiwonder, firmware `f8c4682`), ECU3, Jetson (`can0` + gateway systemd) đang chạy. ST-Link chuyển sang ECU2 khi ECU2 tắt nguồn.
+
+| # | Kiểm | Giờ | Đọc được | Kết luận |
+|---|---|---|---|---|
+| 1 | Build sạch | 22:22 | 0 cảnh báo; text 3968, data 4, bss 1668 (FLASH 3972 B, RAM 1672 B); `g_ecu2` ở `0x20000020` | ĐẠT |
+| 2 | `stlink.sh id` | 22:22 | Device ID `0x410` (F103), 3,33 V | ĐẠT |
+| 3 | Nạp `stlink.sh flash` | 22:22:38 | "Download verified successfully" | ĐẠT |
+| 4 | Đọc `g_ecu2` 2 lần | 22:22:42 / 22:22:47 | `magic` 0x50454431; `tick_ms` 3951 → 9445; `loops` 395 → 944 (≈ 100/s); `err` 0, `tx_busy` 0, `overrun` 0, `esr` 0; CAN1 TSR `0x1C000003` (TXOK0), ESR 0, BTR `0x00050008` | ĐẠT |
+| 5 | `candump` 0x080, 5 s | 22:23:04 | 250 khung; chu kỳ TB 20,00 ms (min 19,99, max 20,00) | ĐẠT |
+| 6 | `can0` Jetson | 22:23:04 và 22:24:51 | ERROR-ACTIVE, berr-counter tx 0 rx 0; bus-errors, error-warn, error-pass, bus-off đều 0 | ĐẠT |
+| 7 | Gateway (gói WebSocket) | 22:23 và 22:25 | `ECU2_Pedal` = `ok` (cả `ECU1_VCU`, `ECU3_Body`); `PedalLost` 0 | ĐẠT |
+| 8 | Thắng vặn ga 0 → max → 0 | 22:24:17 → 22:24:24 | byte 0 tăng từ `01` (22:24:17,5) tới `C8` (22:24:18,9), về `00` (22:24:23,9); gặp 156 giá trị khác nhau từ `00` đến `C8`, không có `FF` | ĐẠT |
+| 9 | Thắng gạt D → N → R → P → R → N → D | 22:24:33 → 22:24:41 | byte 2: `03` → `02` → `01` → `00` → `01` → `02` → `03`, không lọt nấc trống `07` | ĐẠT |
+| 10 | Đọc lại `g_ecu2` sau khi kiểm | 22:25:01 | `err` 0, `tx_busy` 0, `overrun` 0, `esr` 0; CAN1 ESR 0 | ĐẠT |
+
+Log `candump` (Jetson, `/tmp/ecu2_flash_20261208_222320.log`, 22:23:20 → 22:24:51): 4582 khung trong 91,6 s = **50,0 khung/s**, khoảng cách lớn nhất giữa 2 khung 20,06 ms → ECU1 không thể vào `PedalLost` trong lúc kiểm. Phanh (byte 1) giữ `00` suốt lần này, không kiểm.
