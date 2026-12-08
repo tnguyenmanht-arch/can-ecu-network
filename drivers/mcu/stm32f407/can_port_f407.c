@@ -34,8 +34,3 @@ void can_port_enable_rx_irq(void)
 {
     NVIC_EnableIRQ(CAN1_RX0_IRQn);
 }
-
-void can_port_clear_rx_pending(void)
-{
-    NVIC_ClearPendingIRQ(CAN1_RX0_IRQn);
-}

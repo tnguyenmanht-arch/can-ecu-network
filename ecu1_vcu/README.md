@@ -133,8 +133,25 @@ Nạp 21:50:39 (18868 B, verified). Ga 0, khoá điện OFF. Đọc 2 lần các
 
 **KHÔNG ĐẠT phần ISR**: isr = rxFrames + isrEmpty, mỗi khung đúng 1 lần vào thừa với FIFO rỗng. Đọc lại RF0R + DSB không hết → không phải ghi trễ. Nghi Trampoline chạy thân ISR2 sau khi ngắt phần cứng đã thoát (lúc đó FIFO còn khung, đường IRQ theo mức còn cao → NVIC đặt lại cờ chờ). Bản sửa tiếp: `can_port_clear_rx_pending()` (`NVIC_ClearPendingIRQ`) khi FIFO đã rỗng, chờ nạp.
 
+### 08/12/2026 — nạp lần 3 (`e3b8b14`: `NVIC_ClearPendingIRQ` khi FIFO rỗng) — KHÔNG ĐẠT, đã revert
+
+Nạp 21:54:02 (18900 B, verified). Đọc 21:54:05 và 21:54:15: magic đúng nhưng loops, heartbeat, isr, rxFrames **đều 0** → OS không chạy task. Dừng CPU chớp nhoáng đọc thanh ghi:
+
+| Thanh ghi | Giá trị | Ý nghĩa |
+|---|---|---|
+| PC | 0x080032D0 | `HardFault_Handler` |
+| CFSR | 0x00008200 | PRECISERR + BFARVALID (lỗi bus, địa chỉ xác định) |
+| BFAR | 0xE000E280 | `NVIC->ICPR0` = lệnh ghi của `NVIC_ClearPendingIRQ` |
+| HFSR | 0x40000000 | FORCED (lỗi bus đẩy lên HardFault) |
+| CONTROL | 0x01 | nPRIV = 1: thread mode không đặc quyền |
+| ISPR0 | 0x00100000 | IRQ 20 (CAN1_RX0) đang chờ |
+
+→ Thân ISR2 của Trampoline chạy ở thread mode không đặc quyền, không ghi được NVIC. Khẳng định luôn nguyên nhân vào ISR thừa (thân ISR2 chạy sau khi ngắt phần cứng đã thoát). Thắng chọn hướng 1 (08/12): revert `e3b8b14`, giữ `bc2afa6` (bộ đếm `rxFrames`, `isrEmpty`), ghi hạn chế đã biết (spec mục 4).
+
+**Hạn chế đã biết**: mỗi khung CAN vào `CanRxIsr` thừa 1 lần với FIFO rỗng (isrEmpty ≈ rxFrames ≈ 60/s), vô hại. Chi tiết và hướng sửa sau demo (ISR loại 1 + `SchM_Com` dùng `SuspendAllInterrupts`): `docs/ecu1-vcu-spec.md` mục 4.
+
 ## Việc còn dở
 
-- **ISR CAN gọi gấp đôi số khung** (08/12): đã khẳng định bằng `rxFrames` / `isrEmpty` (bản `bc2afa6`, xem trên). Bản sửa `NVIC_ClearPendingIRQ` khi FIFO rỗng đã build, **chờ nạp**; mong đợi isr ≈ rxFrames ≈ 60/s, isrEmpty không tăng.
-- **Trước demo: nạp lại ECU2, ECU3 với `Can.c` mới** (đọc lại FIFO, xoá cờ chờ NVIC; build F103 đã đạt 0 cảnh báo, chưa nạp).
-- **Cần Thắng quyết (bước 4, 08/12)**: (1) đặt tốc độ = 0 khi `dir` đổi chiều dưới 1 km/h? (2) bắt ga về 0 một lần sau khi số bị chặn tự vào? Cả hai hiện đúng spec; nếu đổi thì sửa spec mục 6.3 + `SwcVcu.c` + unit test.
+- **ISR CAN vào thừa** (hạn chế đã biết, xem trên): sau demo đổi `CanRxIsr` sang ISR loại 1 + `SchM_Com` dùng `SuspendAllInterrupts`/`ResumeAllInterrupts`, sửa OIL, kiểm lại trên bus.
+- **Trước demo: nạp lại ECU2, ECU3 với `Can.c` mới** (bản `bc2afa6`: đọc lại RF0R + DSB, `Can_IsrRx` trả số khung; build F103 đạt 0 cảnh báo, chưa nạp).
+- **Kiểm trên board 2 quyết định sau bước 4** (#9 đổi chiều thì tốc độ = 0, #10 vào D/R thì ga phải về 0; code `fbec31e`, unit test 363/363): (a) đang lùi gạt D → lúc vào D tốc độ, rpm = 0; (b) giữ ga 100 % lúc D tự vào → xe không chạy tới khi ga về 0.

@@ -288,15 +288,15 @@ uint8_t Can_IsrRx(void)
         count++;
     }
 
-    /* Vào ISR thừa (08/12, ECU1): đo trên bus thật isr = rxFrames + isrEmpty, cứ mỗi khung lại có
-     * 1 lần vào với FIFO rỗng. Đọc lại RF0R + DSB (bản bc2afa6) KHÔNG hết -> không phải ghi trễ.
-     * Nghi: Trampoline chạy thân ISR2 sau khi ngắt phần cứng đã thoát; lúc thoát FIFO còn khung,
-     * đường IRQ (theo mức) còn cao nên NVIC đặt lại cờ chờ. Sửa: FIFO đã rỗng thì xoá cờ chờ.
-     * Không mất khung: khung tới sau lần kiểm này kéo đường IRQ lên lại, NVIC đặt lại cờ. */
-    if ((CAN1->RF0R & CAN_RF0R_FMP0) == 0U)
-    {
-        can_port_clear_rx_pending();
-    }
+    /* Đọc lại RF0R + DSB: lệnh ghi RFOM0 cuối cùng chắc chắn tới bxCAN trước khi rời hàm.
+     * HẠN CHẾ ĐÃ BIẾT (ECU1, Trampoline, 08/12): mỗi khung vẫn vào ISR thừa 1 lần với FIFO rỗng
+     * (thoát ngay ở lượt kiểm đầu). Nguyên nhân KHÔNG phải ghi trễ: Trampoline chạy thân ISR2 ở
+     * thread mode không đặc quyền, SAU khi ngắt phần cứng đã thoát -> lúc thoát FIFO còn khung, đường
+     * IRQ (theo mức) còn cao, NVIC đặt lại cờ chờ. Không xoá cờ ở đây được: ghi NVIC->ICPR từ thread
+     * mode không đặc quyền gây BusFault -> HardFault (thử 08/12, bản e3b8b14 đã revert).
+     * Hướng sửa sau demo: CanRxIsr thành ISR loại 1 + SchM_Com dùng SuspendAllInterrupts. */
+    (void)CAN1->RF0R;
+    __DSB();
 
     return count;
 }

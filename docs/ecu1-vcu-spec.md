@@ -102,6 +102,21 @@ dữ liệu, nên không cần Resource.
   `StartupHook` (`STARTUPHOOK = TRUE`) gọi `Can_EnableRxIrq`. Bật ngắt trong `main` gây HardFault (16/11).
 - `main` đặt `DBGMCU->CR |= DBG_SLEEP` để đọc RAM qua SWD HOTPLUG được khi Idle ngủ.
 
+**Hạn chế đã biết: `CanRxIsr` vào thừa 1 lần mỗi khung** (đo trên bus thật 08/12, Thắng chọn giữ nguyên tới sau demo):
+- Trampoline chạy thân ISR2 ở **thread mode không đặc quyền**, **sau khi** ngắt phần cứng
+  (`CAN1_RX0_IRQ_Handler`) đã thoát. Lúc thoát, FIFO0 còn khung nên đường IRQ (theo mức) còn cao và NVIC đặt
+  lại cờ chờ. Thân ISR2 đọc và nhả FIFO xong thì CPU vào ngắt thêm một lần: FIFO rỗng, `Can_IsrRx` thoát ngay
+  ở lượt kiểm đầu. Không mất khung, không hỏng dữ liệu; tốn khoảng 60 lần vào ngắt thừa mỗi giây.
+- Chứng cứ:
+  - `g_ecu1.isrEmpty` ≈ `g_ecu1.rxFrames` ≈ 60/s, `isr` ≈ 120/s (bản `bc2afa6`, 21:50).
+  - Đọc lại `RF0R` + `__DSB()` không hết, nên không phải ghi trễ.
+  - Thử xoá cờ bằng `NVIC_ClearPendingIRQ` (bản `e3b8b14`, nạp 21:54) → HardFault ngay khung đầu:
+    CFSR = 0x00008200 (PRECISERR, BFARVALID), **BFAR = 0xE000E280 = `NVIC->ICPR0`**, HFSR = FORCED,
+    **CONTROL.nPRIV = 1**. Thread mode không đặc quyền không được ghi NVIC. Bản đó đã revert.
+- Hướng sửa sau demo: đổi `CanRxIsr` thành **ISR loại 1** (chạy ngay trong ngắt phần cứng, có đặc quyền, nhả
+  FIFO trước khi thoát), và `SchM_Enter/Exit_Com` dùng **`SuspendAllInterrupts` / `ResumeAllInterrupts`**
+  (`SuspendOSInterrupts` không chặn ISR1, nên COM sẽ có tranh chấp). Phải sửa OIL và kiểm lại trên bus.
+
 ## 5. Mô hình xe và pin
 
 Hằng số lấy y hệt `simulator/ecu_sim.py` của ĐACN. Mô hình chỉ để số liệu trông hợp lý, không phải xe thật.

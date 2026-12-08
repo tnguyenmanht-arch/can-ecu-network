@@ -18,8 +18,4 @@ void can_port_init(void);
  *   - F407: CAN1_RX0_IRQn — F4 có USB OTG riêng, CAN1 RX0 có vector riêng */
 void can_port_enable_rx_irq(void);
 
-/* Xoá cờ chờ (pending) của IRQ CAN RX0 ở NVIC. Can_IsrRx gọi khi FIFO0 đã rỗng, để không vào
- * ngắt thêm một lần thừa. An toàn vì ngắt theo mức: khung mới tới sau đó sẽ đặt lại cờ. */
-void can_port_clear_rx_pending(void);
-
 #endif /* CAN_PORT_H */
