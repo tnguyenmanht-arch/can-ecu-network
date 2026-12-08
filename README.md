@@ -15,7 +15,7 @@ Mô phỏng một mạng ECU ô tô trên bàn qua CAN, phần mềm chia tầng
 - Mỗi ECU chia tầng **SWC → RTE → COM → CanIf → Can (driver)**. COM và CanIf viết bằng C thuần, dùng chung cho mọi chip; chỉ phần chạm chân và clock là riêng từng chip.
 - Kiến trúc chi tiết: [`docs/can-network-architecture.md`](docs/can-network-architecture.md). Bảng chân: [`docs/hardware-pinmap.md`](docs/hardware-pinmap.md).
 
-## Trạng thái (cập nhật 23/11/2026)
+## Trạng thái (cập nhật 08/12/2026)
 
 | Phần | Trạng thái |
 |---|---|
@@ -26,9 +26,9 @@ Mô phỏng một mạng ECU ô tô trên bàn qua CAN, phần mềm chia tầng
 | Driver ADC cho F103 | ✅ Chạy trên board |
 | **ECU2 Pedal**: ga (ADC), phanh, cần số P/R/N/D; phát hiện đứt dây, chống dội | ✅ Firmware chạy trên bus thật |
 | **ECU3 Body**: cửa, xi-nhan, đèn, khoá cửa trung tâm (nút, lệnh từ app, tự khoá theo tốc độ) | ✅ Firmware chạy trên bus thật |
-| Mạch ECU2 / ECU3 | ✅ Kiểm trên breadboard; PCB đang gia công |
+| Mạch ECU2 / ECU3 | ✅ Kiểm trên breadboard và PCB (07/12); bus 3 node F407 + ECU2 + ECU3 đạt 6/6 |
 | **ECU1 VCU** (ứng dụng trên Trampoline) | 🔧 Chưa làm |
-| **Gateway Jetson** → HMI Android | 🔧 Chưa làm |
+| **Gateway Jetson** → HMI Android | ✅ Chạy trên bus thật (08/12): Jetson Orin Nano `can0` (mttcan, 500 kbit/s), `candump` thấy 0x080 đều 20 ms ±10 µs; gateway của app ĐACN (repo `can-hmi-android`) gửi JSON ~20 gói/s qua Wi-Fi; app hiện đúng xi-nhan, cửa, đèn pha, phanh, khoá, lệnh khoá từ app tới ECU3 đúng; ECU1 chưa chạy nên app báo mất tín hiệu ECU1 (đúng thiết kế) |
 
 ## Kết quả đã đo
 
@@ -42,8 +42,9 @@ Mô phỏng một mạng ECU ô tô trên bàn qua CAN, phần mềm chia tầng
 | ECU3 Body trên bus (F407 chạy `bus2_f407_rx` làm node nhận) | Đạt 9/9 mục: 0x300/0x310 đúng DBC, xi-nhan ~94 lần/phút, khoá bằng nút, tự phục hồi bus |
 | Unit test trên PC | CanIf 25/25 · COM 35/35 · RTE 15/15 · SwcPedal 61/61 · SwcBody 263/263 |
 
-Chưa kiểm trên bus: đèn phanh ECU3 theo khung của ECU2, tự khoá theo tốc độ (cần khung tốc độ từ ECU1), lệnh khoá từ app (cần gateway Jetson),
-ECU2 xoay nhanh cần số P → R không lọt mã SNA (cần `candump` trên Jetson). Các phần này đã kiểm bằng unit test.
+Chưa kiểm trên bus: tự khoá theo tốc độ (cần khung tốc độ từ ECU1),
+ECU2 xoay nhanh cần số P → R không lọt mã SNA (cần chạy `candump` trên Jetson lúc xoay). Các phần này đã kiểm bằng unit test.
+Đã kiểm trên bus: đèn phanh ECU3 theo khung của ECU2 (bus 3 node 07/12), lệnh khoá từ app qua gateway Jetson (08/12).
 Chi tiết từng test, lệnh nạp và ghi chép gỡ lỗi: README trong `tests/target/*`, `ecu2_pedal/`, `ecu3_body/`.
 
 ## Chạy unit test trên PC
