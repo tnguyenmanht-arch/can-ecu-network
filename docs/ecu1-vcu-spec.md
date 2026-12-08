@@ -33,7 +33,7 @@ Lấy nguyên từ Sổ tay. Cột "Tín hiệu DBC / chân" là phần thêm v�
 |---|---|---|---|---|
 | V-01 | Giữ | Khi READY, đang ở số D hoặc R (ở P và N ga không có tác dụng), `Brake` = 0 và `AccelPedal_pct` > 0 thì `VehicleSpeed` tăng, ga càng lớn tăng càng nhanh. Ga = 0 thì giảm dần do lực cản; `Brake` = 1 thì giảm nhanh hơn. Tốc độ không âm, không vượt tối đa của mô hình | vào: `AccelPedal_pct`, `Brake`; ra: `VehicleSpeed` | Kiến trúc |
 | V-02 | Giữ | `GearActual` theo `Gear` người lái yêu cầu, trừ: chuyển D↔R hoặc vào P khi `VehicleSpeed` ≥ 1 km/h thì giữ số cũ; `Gear` = SNA hoặc mất `Pedal` thì giữ số cũ | vào: `Gear`; ra: `GearActual` | DBC |
-| V-03 | Giữ | `MotorRpm` = k × `VehicleSpeed`, mang dấu âm khi `GearActual` = R. `VehicleSpeed` luôn không dấu | ra: `MotorRpm` | DBC |
+| V-03 | Giữ | `MotorRpm` = k × `VehicleSpeed`, mang dấu âm khi xe đang lùi. `VehicleSpeed` luôn không dấu. *(Sửa 08/12, bản Sổ tay ghi "âm khi `GearActual` = R": mô-tơ nối thẳng bánh xe nên chiều quay theo chiều xe chạy, kể cả khi trôi ở N)* | ra: `MotorRpm` | DBC |
 | V-04 | Giữ | Khi xe chạy, `Soc_pct` giảm theo tải (tỉ lệ % ga × thời gian); `BattVoltage` tính từ SOC, trong 350–400 V. `LowBattWarn` = 1 khi `Soc_pct` < 20 %, về 0 khi > 22 %. Pin là mô hình, không đo | ra: `Soc_pct`, `BattVoltage`, `LowBattWarn` | DBC |
 | V-05 | Giữ | VCU gửi `VehSpeed` mỗi 20 ms và `Battery` mỗi 500 ms (sai lệch ≤ 10 %), kể cả khi khoá điện OFF hoặc chưa READY | 0x100, 0x400 | DBC |
 | V-06 | Giữ | Khi có ít nhất một cửa mở (`DoorFL..RR` = 1) và `VehicleSpeed` > 3 km/h thì trong ≤ 200 ms buzzer PA8 bíp ngắt quãng 2 Hz và LED PE2 nháy cùng nhịp. Tắt trong ≤ 200 ms khi mọi cửa đóng hoặc tốc độ < 2 km/h (vùng trễ 2–3 km/h để không bật tắt liên tục quanh ngưỡng). Ưu tiên hơn V-07 | vào: `DoorFL..RR`, `VehicleSpeed`; ra: PA8, PE2, `DoorWarnLevel` = 2 | Kiến trúc, chung với ĐACN |
@@ -129,6 +129,10 @@ Hằng số lấy y hệt `simulator/ecu_sim.py` của ĐACN. Mô hình chỉ đ
 
 Khi mất `Pedal`, VCU coi `Brake` = 0 (V-08: chậm dần, không phanh gấp).
 
+**`PedalLost`** (V-08, V-12) giữ đúng nghĩa DBC: = 1 **chỉ khi** không nhận khung `Pedal` quá 100 ms.
+Ga SNA (khung vẫn tới, `AccelPedal_pct` = 255) thì ga = 0 nhưng `PedalLost` = 0; app tự thấy "SNA" qua
+tín hiệu `AccelPedal_pct` mà gateway gửi lên. Đây là cách hiểu chốt 08/12 cho câu "báo lỗi qua V-12" của V-08.
+
 **Tốc độ** (v tính bằng m/s, chỉ độ lớn):
 
 ```
@@ -140,8 +144,9 @@ v     = min( max(0, v + (a_kéo − a_cản) · dt), v_max )      v_max = V_MAX_
 VehicleSpeed [km/h] = 3,6 · v
 ```
 
-**Vòng quay** (V-03): `MotorRpm = K_RPM × VehicleSpeed` ở mọi số, mang dấu âm khi `GearActual` = R.
-Tối đa 150 × 80 = 12000 rpm, vừa dải ±12000 của DBC.
+**Vòng quay** (V-03): `MotorRpm = K_RPM × VehicleSpeed` ở mọi số, mang dấu âm khi xe đang lùi
+(`dir` = lùi, mục 6.3). Mô-tơ nối thẳng bánh xe (xe điện một cấp số), nên chiều quay theo chiều xe chạy:
+lùi rồi về N mà xe còn trôi lùi thì rpm vẫn âm. Tối đa 150 × 80 = 12000 rpm, vừa dải ±12000 của DBC.
 
 **Pin** (V-04):
 
@@ -151,8 +156,9 @@ BattVoltage = 350 + 0,5 · Soc_pct          [V]   (0 % → 350 V, 100 % → 400 
 LowBattWarn : 0 → 1 khi Soc_pct < 20 ;  1 → 0 khi Soc_pct > 22
 ```
 
-Công thức `BattVoltage` là giả định tuyến tính để vừa dải 350–400 V của V-04. Bộ giả lập ĐACN đang dùng
-340 + 0,6 · SOC; nên sửa giả lập cho khớp (mục 8).
+Công thức `BattVoltage` là giả định tuyến tính để vừa dải 350–400 V của V-04 (Thắng duyệt 08/12).
+**Việc sau, repo ĐACN:** bộ giả lập (`simulator/ecu_sim.py`) đang dùng 340 + 0,6 · SOC, cần đổi sang
+350 + 0,5 · SOC cho khớp ECU1 thật.
 
 **Đổi sang giá trị thô khi `Rte_Write`:**
 
@@ -198,7 +204,8 @@ VCU nhớ thêm **chiều chạy** `dir` (tiến / lùi) = số kéo gần nhấ
 | R | `VehicleSpeed` < 1 km/h, hoặc `dir` = lùi | giữ số cũ |
 
 Hàng D và R chặn cả việc **lách qua N** để đổi chiều: đang lùi ≥ 1 km/h, về N rồi gạt D thì vẫn giữ N.
-Khi khởi động: `GearActual` = P.
+Khi khởi động: `GearActual` = P, `dir` = tiến. `dir` chỉ đổi khi cài được D hoặc R; vào P, N giữ nguyên `dir`.
+`dir` cũng quyết định dấu `MotorRpm` (V-03).
 
 ### 6.4 Mức cảnh báo cửa — Bảng A
 
@@ -229,7 +236,10 @@ Kiểm từ trên xuống mỗi lượt `Task_10ms`, gặp dòng đúng đầu t
 | Hằng số mô hình | Y hệt `ecu_sim.py`: `A_MAX` 3, `ROLL` 0,15, `AERO` 0,0012, `BRAKE` 6, `V_MAX` 150 / 20 km/h, 80 rpm/(km/h). SOC khởi đầu 80 % |
 | Pin | Theo V-04: 350–400 V; `LowBattWarn` bật < 20 %, tắt > 22 % |
 | Ga và phanh | Phanh thắng ga |
-| `MotorRpm` | 80 × km/h ở mọi số, âm khi lùi (V-03) |
+| `MotorRpm` | 80 × km/h ở mọi số, âm khi xe đang lùi theo `dir` (V-03 sửa, vì mô-tơ nối thẳng bánh xe) |
+| `PedalLost` | Chỉ khi mất khung `Pedal` quá 100 ms (nghĩa DBC). Ga SNA → ga = 0, không bật `PedalLost` |
+| Chỗ tự thêm trong spec | Đồng ý cả 6: `BattVoltage` = 350 + 0,5·SOC; R kéo 0,5 × `A_MAX` và `DRAIN` 0,05 %/s theo `ecu_sim.py`; mất `Pedal` coi `Brake` = 0; PD3 chống dội cả hai chiều; nhớ `dir` để chặn lách qua N; nháy 50 % đếm theo lượt `Task_10ms` |
+| Việc sau (ĐACN) | Giả lập đổi `BattVoltage` sang 350 + 0,5·SOC |
 | `GearActual` | Theo V-02; khởi động ở P; chặn cả đổi chiều lách qua N khi ≥ 1 km/h |
 | READY | Theo V-10, V-11; K1 chống dội 50 ms. Mất `Pedal`: không ra READY, ga = 0, ga chỉ có tác dụng lại sau khi `AccelPedal_pct` về 0 một lần (V-08) |
 | Bảng A | Lúc khởi động tính là mất (Unknown khoảng 0,5 s); Unknown ưu tiên cả khi khoá điện OFF; Warning không cần khoá điện; luôn gửi mọi khung; không gửi SNA |
@@ -237,12 +247,14 @@ Kiểm từ trên xuống mỗi lượt `Task_10ms`, gặp dòng đúng đầu t
 | Phân công | Thắng tự viết file OIL. Claude Code viết `SwcVcu`, `main`, `schm_com_f407.c` |
 | LED PE2 | Chưa điền (đã hàn / chưa hàn) |
 
-## 8. Chỗ còn lệch với DBC 1.0
+## 8. Đối chiếu với DBC 1.0
 
-| # | Chỗ lệch | DBC 1.0 ghi | Spec / quyết định | Đề xuất |
+Duyệt 08/12. Không sửa DBC lúc này; các lệch "đã biết" để dành cho DBC 1.1.
+
+| # | Chủ đề | DBC 1.0 ghi | Spec | Kết luận 08/12 |
 |---|---|---|---|---|
-| 1 | Tốc độ tối đa | `CM_ SG_ 256 VehicleSpeed`: "mo hinh gioi han 250" | `V_MAX_D` = 150 km/h | Giữ 150 (250 × 80 rpm vượt ±12000). Sửa comment ở bản DBC sau |
-| 2 | Dấu `MotorRpm` khi trôi lùi ở N | `CM_ SG_ 256 MotorRpm`: "am khi lui (so R)" | V-03: âm khi `GearActual` = R | Xe lùi ≥ 1 km/h rồi về N vẫn trôi lùi; theo V-03 thì rpm dương. Nên lấy dấu theo `dir` (mục 6.3) |
-| 3 | `PedalLost` khi ga SNA | `CM_ SG_ 272 PedalLost`: "1 = mat Pedal qua 100 ms" | V-08: ga SNA cũng "báo lỗi qua V-12" | `VcuStatus` không có cờ cho ga SNA. Hoặc `PedalLost` chỉ báo timeout (đúng DBC), hoặc DBC bản sau thêm cờ |
-| 4 | Cờ mất lúc khởi động | `PedalLost` / `BodyLost`: mất "qua 100 ms" / "qua 500 ms" | Mất ngay từ lúc khởi động, trước khi hết 100 / 500 ms | Lệch nhỏ, đã chốt có chủ ý. Ghi chú khi viết báo cáo |
-| 5 | `LowBattWarn` có vùng trễ | `CM_ SG_ 1024 LowBattWarn`: "1 = Soc duoi nguong" | Tắt khi > 22 % | Trong mô hình SOC chỉ giảm nên không gặp. Ghi vùng trễ vào comment DBC bản sau |
+| 1 | Tốc độ tối đa | `CM_ SG_ 256 VehicleSpeed`: "mo hinh gioi han 250" | `V_MAX_D` = 150 km/h (250 × 80 rpm vượt ±12000) | **Lệch đã biết**, sửa comment ở DBC 1.1 |
+| 2 | Dấu `MotorRpm` | `CM_ SG_ 256 MotorRpm`: "am khi lui (so R)" | Âm khi xe đang lùi (theo `dir`), kể cả trôi lùi ở N | **Đã khớp**: spec sửa V-03 theo nghĩa "âm khi lùi" của DBC |
+| 3 | `PedalLost` khi ga SNA | `CM_ SG_ 272 PedalLost`: "1 = mat Pedal qua 100 ms" | `PedalLost` chỉ báo mất khung; ga SNA → ga = 0, `PedalLost` = 0 | **Đã khớp**: giữ nghĩa DBC, app thấy SNA qua `AccelPedal_pct` |
+| 4 | Cờ mất lúc khởi động | `PedalLost` / `BodyLost`: mất "qua 100 ms" / "qua 500 ms" | Mất ngay từ lúc khởi động, trước khi hết 100 / 500 ms | **Lệch đã biết**, giữ có chủ ý. Ghi chú khi viết báo cáo |
+| 5 | `LowBattWarn` có vùng trễ | `CM_ SG_ 1024 LowBattWarn`: "1 = Soc duoi nguong" | Bật < 20 %, tắt > 22 % | **Lệch đã biết**, giữ. Trong mô hình SOC chỉ giảm nên không gặp; ghi vùng trễ ở DBC 1.1 |
