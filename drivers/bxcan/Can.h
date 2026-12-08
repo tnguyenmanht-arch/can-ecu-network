@@ -40,7 +40,7 @@ Std_ReturnType Can_Write(uint16_t id, const uint8_t *data, uint8_t dlc);
 /* Đọc HẾT khung trong FIFO0; mỗi khung gọi CanIf_RxIndication rồi nhả FIFO.
  * Ai gọi: ISR(CanRxIsr).
  * Chạy ở: ISR loại 2 (CAN1_RX0).
- * Trả về: không. */
-void Can_IsrRx(void);
+ * Trả về: số khung đã đọc (0..3); 0 = vào ngắt mà FIFO rỗng. Bỏ qua được (F103 không dùng). */
+uint8_t Can_IsrRx(void);
 
 #endif /* CAN_H */

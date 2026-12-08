@@ -265,8 +265,9 @@ Std_ReturnType Can_Write(uint16_t id, const uint8_t *data, uint8_t dlc)
  *   F407 (Trampoline): ISR(CanRxIsr) { Can_IsrRx(); }
  *   F103 (không OS)  : void USB_LP_CAN1_RX0_IRQHandler(void) { Can_IsrRx(); }
  * Đọc tối đa 3 khung (độ sâu FIFO) — "chờ phần cứng luôn có giới hạn". Còn sót khung thì
- * ngắt (theo mức, kêu chừng nào FIFO còn khung) sẽ vào lại ngay, không mất khung. */
-void Can_IsrRx(void)
+ * ngắt (theo mức, kêu chừng nào FIFO còn khung) sẽ vào lại ngay, không mất khung.
+ * Trả về số khung đã đọc (0 = vào ngắt mà FIFO rỗng), để ứng dụng đếm. */
+uint8_t Can_IsrRx(void)
 {
     uint16_t id;
     uint8_t  dlc;
@@ -286,4 +287,16 @@ void Can_IsrRx(void)
 
         count++;
     }
+
+    /* Đọc lại RF0R + DSB: lệnh ghi RFOM0 cuối cùng chắc chắn tới bxCAN trước khi rời hàm.
+     * HẠN CHẾ ĐÃ BIẾT (ECU1, Trampoline, 08/12): mỗi khung vẫn vào ISR thừa 1 lần với FIFO rỗng
+     * (thoát ngay ở lượt kiểm đầu). Nguyên nhân KHÔNG phải ghi trễ: Trampoline chạy thân ISR2 ở
+     * thread mode không đặc quyền, SAU khi ngắt phần cứng đã thoát -> lúc thoát FIFO còn khung, đường
+     * IRQ (theo mức) còn cao, NVIC đặt lại cờ chờ. Không xoá cờ ở đây được: ghi NVIC->ICPR từ thread
+     * mode không đặc quyền gây BusFault -> HardFault (thử 08/12, bản e3b8b14 đã revert).
+     * Hướng sửa sau demo: CanRxIsr thành ISR loại 1 + SchM_Com dùng SuspendAllInterrupts. */
+    (void)CAN1->RF0R;
+    __DSB();
+
+    return count;
 }

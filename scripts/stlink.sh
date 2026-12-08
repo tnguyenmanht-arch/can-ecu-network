@@ -3,6 +3,7 @@
 #
 #   scripts/stlink.sh id                        -> chi doc Device ID, KHONG ghi (F103 = 0x410, F407 = 0x413)
 #   scripts/stlink.sh flash <file .elf>         -> nap + verify + reset. CHI khi user da xac nhan
+#                                                  (file ELF khong duoi nhu ecu1_vcu_exe: tu chep sang .elf)
 #   scripts/stlink.sh read <dia chi> <so byte>  -> doc RAM khi chip dang chay (HOTPLUG, khong dung CPU)
 #
 # Tim CLI bang vong for (khong dung ls: ls cua Git Bash co the them dau * vao ten file .exe).
@@ -39,6 +40,18 @@ case "$CMD" in
   flash)
     ELF="${1:-}"
     [ -f "$ELF" ] || { echo "Khong thay file: $ELF" >&2; exit 1; }
+    # CLI chi nhan file co duoi (.elf, .bin, .hex...). ELF cua Trampoline (<app>_exe) khong co duoi
+    # -> chep sang thu muc tam voi duoi .elf roi nap ban chep (noi dung y het), xoa khi xong
+    case "$(basename "$ELF")" in
+      *.*) ;;
+      *)
+        TMPD="$(mktemp -d)"
+        trap 'rm -rf "$TMPD"' EXIT
+        cp "$ELF" "$TMPD/$(basename "$ELF").elf"
+        echo "File khong co duoi: nap ban chep $TMPD/$(basename "$ELF").elf" >&2
+        ELF="$TMPD/$(basename "$ELF").elf"
+        ;;
+    esac
     "$CLI" -c port=SWD -w "$ELF" -v -rst
     ;;
   read)

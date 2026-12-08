@@ -1,0 +1,110 @@
+OIL_VERSION = "2.5";
+
+/* ECU1 VCU tren Hiwonder V1.2 (STM32F407, HSE 16 MHz, Trampoline OSEK).
+ * Theo bang task muc 4 docs/ecu1-vcu-spec.md (So tay, chot 30/10):
+ *   1 ISR2 + 2 task, khong Resource.
+ *   - ISR2 CanRxIsr   : ngat CAN1_RX0 -> Can_IsrRx -> CanIf -> COM chep 8 byte. KHONG float.
+ *   - Task_10ms       : uu tien 2, Alarm 10 ms, USEFLOAT. Buoc 1..7: doc PD3/K1 -> Com Rx
+ *                       -> khoa dien/READY -> mo hinh xe -> canh bao cua (PA8, PE2)
+ *                       -> Rte_Write -> Com Tx (0x100/20 ms, 0x110/100 ms, 0x400/500 ms).
+ *   - Task_Heartbeat  : uu tien 1, Alarm 500 ms, dao LED PE10 (V-15).
+ * Ngat CAN bat trong StartupHook, khong bat trong main (bai hoc HardFault 16/11, bus2_f407_rx).
+ * Claude app viet 08/12/2026 theo yeu cau cua Thang; Thang duyet. */
+
+IMPLEMENTATION trampoline {
+  TASK { UINT32 STACKSIZE = 512 ; } ;
+  ISR  { UINT32 STACKSIZE = 512 ; } ;   /* 512 thay 256: ISR nay goi chuoi Can -> CanIf -> COM that */
+};
+
+CPU ecu1_vcu {
+  OS config {
+    STATUS = EXTENDED;
+    BUILD = TRUE {
+      /* duong dan tuong doi: ecu1_vcu -> goc repo */
+      TRAMPOLINE_BASE_PATH = "../third_party/trampoline";
+      /* App: main (khoi tao, StartupHook, cac TASK/ISR) + SWC */
+      APP_SRC = "main.c";
+      APP_SRC = "swc/SwcVcu.c";
+      /* Bang COM/CanIf do comgen sinh tu DBC 1.0, khong sua tay */
+      APP_SRC = "gen/Com_Cfg.c";
+      APP_SRC = "gen/CanIf_Cfg.c";
+      /* BSW dung chung voi ECU2, ECU3 */
+      APP_SRC = "../bsw/com/Com.c";
+      APP_SRC = "../bsw/canif/CanIf.c";
+      /* Driver CAN + phan rieng F407 */
+      APP_SRC = "../drivers/bxcan/Can.c";
+      APP_SRC = "../drivers/mcu/stm32f407/can_port_f407.c";
+      APP_SRC = "../drivers/mcu/stm32f407/schm_com_f407.c";
+      APP_NAME = "ecu1_vcu_exe";
+      CFLAGS  = "-O2";
+      CFLAGS  = "-Igen";
+      CFLAGS  = "-Iswc";
+      CFLAGS  = "-I../bsw/include";
+      CFLAGS  = "-I../bsw/com";
+      CFLAGS  = "-I../bsw/canif";
+      CFLAGS  = "-I../drivers/bxcan";
+      CFLAGS  = "-I../drivers/mcu/stm32f407";
+      LDFLAGS = "-Map=ecu1_vcu.map";
+      COMPILER = "arm-none-eabi-gcc";
+      ASSEMBLER = "arm-none-eabi-as";
+      LINKER = "arm-none-eabi-ld";
+      COPIER = "arm-none-eabi-objcopy";
+      SYSTEM = PYTHON;
+    };
+    SYSTEM_CALL = TRUE;
+    /* StartupHook: Trampoline goi ben trong StartOS, sau khi kernel khoi tao xong
+     * -> moi an toan de bat ngat CAN (Can_EnableRxIrq). */
+    STARTUPHOOK = TRUE;
+    MEMMAP = TRUE {
+      COMPILER = gcc;
+      LINKER = gnu_ld { SCRIPT = "script.ld"; };
+      ASSEMBLER = gnu_as;
+      MEMORY_PROTECTION = FALSE;
+    };
+  };
+
+  APPMODE std {};
+
+  /* Task chinh: moi viec dieu khien gom vao day, chay theo chieu du lieu.
+   * USEFLOAT = TRUE vi mo hinh xe tinh float; thieu dong nay thi task khac
+   * cat ngang se ghi de thanh ghi FPU (docs/trampoline-setup.md).
+   * Stack 1024 vi task nay goi nhieu tang nhat (SWC + COM Rx/Tx + CanIf + Can_Write). */
+  TASK Task_10ms {
+    PRIORITY = 2;
+    AUTOSTART = FALSE;
+    ACTIVATION = 1;
+    SCHEDULE = FULL;
+    USEFLOAT = TRUE;
+    STACKSIZE = 1024;
+  };
+
+  /* Nhip tim: uu tien thap nhat. LED PE10 con nhay = OS con du thoi gian cho moi task. */
+  TASK Task_Heartbeat {
+    PRIORITY = 1;
+    AUTOSTART = FALSE;
+    ACTIVATION = 1;
+    SCHEDULE = FULL;
+  };
+
+  /* SystemCounter = 1 tick/ms -> 10 tick = 10 ms */
+  ALARM Alarm_10ms {
+    COUNTER = SystemCounter;
+    ACTION = ACTIVATETASK { TASK = Task_10ms; };
+    AUTOSTART = TRUE { APPMODE = std; ALARMTIME = 10; CYCLETIME = 10; };
+  };
+
+  ALARM Alarm_Heartbeat {
+    COUNTER = SystemCounter;
+    ACTION = ACTIVATETASK { TASK = Task_Heartbeat; };
+    AUTOSTART = TRUE { APPMODE = std; ALARMTIME = 500; CYCLETIME = 500; };
+  };
+
+  /* ISR loai 2 (duoc goi API OS). Luon cat ngang moi task, bat ke so PRIORITY.
+   * Chi lay khung khoi FIFO0, nha FIFO, chep 8 byte; khong boc tach, KHONG float
+   * (ISR khong luu ngu canh FPU). Bo loc phan cung chi nhan 0x080 va 0x300. */
+  ISR CanRxIsr {
+    CATEGORY = 2;
+    PRIORITY = 1;
+    SOURCE = CAN1_RX0_IRQ;
+  };
+};
