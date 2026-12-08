@@ -48,6 +48,78 @@ Nạp: Device ID 0x413, 3,33 V, 18520 B tại 0x08000000, "Download verified suc
 - `isr` ~120/s = đúng **2 lần** số khung ECU1 nhận (0x080 50/s + 0x300 10/s). Nghi vào ISR lần hai khi FIFO đã rỗng (ghi `RFOM0` xong thoát ngắt ngay, đường IRQ chưa kịp hạ nên ngắt treo lại). Vô hại (lần hai đọc FMP = 0 rồi thoát), chưa sửa: xem "Việc còn dở".
 - 0x080 từ ECU2 đang là `C8 00 07`: ga raw 200 (100 %), số = 7 (SNA). ECU1 chỉ chép lại; ga không có tác dụng khi chưa về 0 một lần (V-08).
 
+### 08/12/2026 — bước 2: test chức năng 6 bước (build `eb1d725`, không nạp lại)
+
+Thắng tự test trên bàn, theo dõi bằng `g_ecu1` + candump Jetson + app ĐACN. CANH–CANL = 60 Ω.
+
+| Mục | Nội dung kiểm | Kết quả |
+|---|---|---|
+| V-10 | Công tắc PD3 → khoá điện ON/OFF; OFF thì READY = 0, xe chậm dần | Đạt |
+| V-11 | Khoá điện ON + phanh + K1 → READY; K1 lúc < 1 km/h → hết READY; chưa READY thì ga không tác dụng | Đạt |
+| V-01 | Ga ở D tăng tốc, nhả ga chậm dần, phanh giảm nhanh; rpm = 80 × km/h | Đạt |
+| V-02 | `GearActual` theo `Gear`, giữ số cũ khi đổi D↔R hoặc vào P lúc ≥ 1 km/h | Đạt |
+| V-06 | Cửa mở + > 3 km/h → buzzer + LED PE2 bíp/nháy 2 Hz, tắt khi đóng cửa hoặc < 2 km/h | Đạt |
+| V-07 | Khoá điện ON, cửa mở, ≤ 3 km/h → LED PE2 sáng liên tục, buzzer im | Đạt |
+| ECU3 tự khoá | ECU3 tự khoá khi `VehicleSpeed` (ECU1 gửi) vượt 15 km/h | Đạt |
+| V-04 | SOC giảm theo ga, `LowBattWarn` < 20 % / > 22 % | Kiểm bằng unit test (biên 20/22 %, `tests/host/swc_vcu`), **không test trên board** vì cần ~20 phút ga 100 % |
+
+Mẫu đọc lúc 18:28 (xe trôi ở D sau khi nhả ga): 11,87 → 2,96 → 0 km/h trong 31 s (~0,155 m/s², khớp ROLL 0,15); rpm = 80 × km/h; SOC 78,5 % → 389,2 V = 350 + 0,5·SOC; 0x110 trên bus khớp `g_ecu1`.
+
+Sau khi bật lại toàn bộ lúc 21:10 (đọc 21:19): IGN 1, READY 0, SOC 80 % (khởi động lại), ESR 0, rxUnknownId 0, nhưng **`txBusy` = 679** và đứng yên (21:19:56 → 21:20:01 không đổi). Nghi dồn lúc bật nguồn: F407 lên trước khi có node khác ACK → 3 mailbox đầy → `Can_Write` trả BUSY (~11 s × 62 khung/s). Chưa kiểm; lần sau đọc `txBusy` ngay sau khi bật theo thứ tự khác để khẳng định.
+
+### 08/12/2026 — bước 3: tiêm lỗi (build `eb1d725`, không nạp lại) — ĐẠT
+
+Theo dõi: đọc `g_ecu1` HOTPLUG sau mỗi thao tác + candump trên Jetson (`/tmp/ecu1_func_20261208_211940.log`, chỉ nghe). Trong suốt bước 3–4: ESR = 0, rxUnknownId = 0, `txBusy` đứng ở 679; `isr` luôn ≈ 2 × số khung ECU1 nhận (chỉ 0x300: ~19/s; chỉ 0x080: ~100/s), khớp nghi ngờ ISR gọi gấp đôi.
+
+**3a. Mất Pedal (tắt nguồn ECU2 khi đang chạy ~10 km/h) — ĐẠT.** Theo candump, ECU2 im từ 21:23:47,4 đến 21:24:32,1 (44,7 s).
+
+| | 21:23:52 | 21:23:57 | Mong đợi |
+|---|---|---|---|
+| PedalLost (g_ecu1 và 0x110) | 1 | 1 | 1 |
+| READY / IGN | 1 / 1 | 1 / 1 | vẫn READY |
+| speed / rpm | 6,79 km/h / 543 | 4,18 km/h / 335 | chậm dần (~0,145 m/s² = trôi, không phanh gấp) |
+| gearActual | D | D | mất Pedal giữ số (V-02) |
+| BodyLost / DoorWarn / buzzer | 0 / Off / 0 | 0 / Off / 0 | |
+| ESR / rxUnknownId | 0 / 0 | 0 / 0 | |
+| candump 3 s: 0x080 / 0x300 / 0x100 | 0 / 30 / 150 | 0 / 31 / 150 | ECU1 vẫn gửi đủ |
+
+Bật lại ECU2 (21:24:32,1), giữ ga: 2 khung đầu `FF 00 07` (ga SNA, số SNA), rồi ga 2 % → tăng tới 100 %. **Tốc độ đứng 0,00 km/h suốt 34 s** (READY 1, D, không phanh). Ga về 0 lần đầu lúc 21:25:06,2; đạp lại thì tốc độ bắt đầu tăng lúc 21:25:13,3 (ga 5,5 %), 21:25:30 → 13,75 km/h, 21:25:34 → 17,32 km/h, PedalLost 0. Đúng V-08: ga chỉ có tác dụng sau khi về 0 một lần.
+
+**3b. Mất Body (mở cửa khi > 3 km/h rồi tắt nguồn ECU3) — ĐẠT.**
+
+| Giờ (candump) | Sự kiện | Kết quả |
+|---|---|---|
+| 21:27:21,75 | 0x300: cửa FL mở, 27,46 km/h | |
+| 21:27:21,82 | 0x110 DoorWarn = 2 (Warning) | sau 70 ms (≤ 200 ms) ✅ |
+| 21:27:45,05 | khung 0x300 cuối (tắt ECU3) | |
+| 21:27:45,62 | 0x110 BodyLost = 1, DoorWarn = 3 (Unknown) | sau 570 ms (timeout 500 ms + chu kỳ 0x110) ✅ |
+| 21:28:35,14 | 0x300 có lại (khung đầu cửa = 0, sau đó FL = 1) | ECU3 im 50 s |
+| 21:28:35,22 | 0x110 BodyLost = 0, DoorWarn = 2 (Warning, cửa vẫn mở, 28,2 km/h) | về bình thường ✅ |
+
+`g_ecu1` khi mất Body (21:27:50, 21:27:53): BodyLost 1, DoorWarn 3, **buzzer 0**, LED PE2 1 (nhịp 0,5 Hz), READY 1, D, 27,9 km/h, rpm 2232, ESR 0; candump 3 s: 0x300 = 0, 0x080 = 151.
+`g_ecu1` sau khi bật lại ECU3 (21:29:02): BodyLost 0, DoorWarn 2, 28,31 km/h; đọc riêng `status` 6 lần liên tiếp: 4 × `0x00000203`, 2 × `0x00030203` → **buzzer và LED PE2 bật/tắt cùng nhịp** ở Warning (Bảng A). ESR 0, rxUnknownId 0.
+
+### 08/12/2026 — bước 4: số R (build `eb1d725`, không nạp lại) — ĐẠT
+
+Khoá số (V-02, mục 6.3 spec), theo candump 0x080 (cần số) / 0x100 (`GearActual`):
+
+| Giờ | Cần số | GearActual | Tốc độ | |
+|---|---|---|---|---|
+| 21:31:10,7 | D → N | N | 16,9 km/h tiến | về N lúc chạy được ✅ |
+| 21:31:12 → 21:31:33 | R, N, R, P, R | giữ N | ≥ 1 km/h | chặn R và P, chặn cả lách qua N ✅ |
+| 21:31:34,6 / 35,9 | D / N | D / N | 3,2 km/h | cùng chiều được ✅ |
+| 21:31:37,6 → 21:31:40,0 | R | N → **R** khi < 1 km/h | 0,99 | ✅ |
+
+Lùi (V-01, V_MAX R): ga ≤ 5,5 % xe đứng yên (lực kéo lùi 0,5 × 3 × 0,055 ≈ 0,08 m/s² < ROLL 0,15; cần ga > ~10 %). Ga 100 %: 21:32:54 → 21:33:00 tăng 0,74 → **20,00 km/h, rpm −1600** (= −80 × 20), giữ 20,00 suốt 44 s. `g_ecu1` 21:33:08 / 21:33:12: gearActual R, 20,00 km/h, rpm −1600, READY 1, buzzer 0, ESR 0 ✅.
+
+Gạt D khi đang lùi 20 km/h: 21:33:44,72 cần qua N → GearActual N; 21:33:46,12 cần D (ga 100 %) → **giữ N** ✅, xe trôi lùi 18,6 → 1,0 km/h (~0,18 m/s² = ROLL + AERO), rpm vẫn âm; 21:34:17,25 (< 1 km/h) → GearActual D; ga vẫn 100 % nên tăng tới **150,00 km/h, 12000 rpm** (V_MAX D) lúc 21:34:41 ✅. `g_ecu1` 21:33:56: cần D, gearActual N, 13,16 km/h, rpm −1053.
+
+Hai điểm đúng spec nhưng cần Thắng quyết (chưa sửa):
+1. **Đổi chiều tức thì dưới 1 km/h**: vào D lúc đang trôi lùi 1,01 km/h → lượt sau thành tiến 1,10 km/h (rpm −81 → +88); vào R lúc trôi tiến 0,99 km/h → rpm −79. Mô hình giữ độ lớn tốc độ khi `dir` đổi. Có thể đặt tốc độ = 0 khi đổi chiều.
+2. **Số tự vào khi đang giữ ga**: theo quyết định #4 (cần số gửi liên tục, lệnh bị chặn tự vào khi đủ điều kiện), D tự vào lúc 21:34:17 trong khi ga 100 % → xe lao lên 150 km/h không cần thao tác thêm. Có thể bắt ga về 0 một lần sau khi số tự vào (giống V-08).
+
 ## Việc còn dở
 
 - **ISR CAN gọi gấp đôi số khung** (08/12): `isr` ~120/s trong khi ECU1 nhận 60 khung/s. Nghi ghi `RFOM0` ở cuối ISR là "late write": lệnh ghi tới bxCAN chưa xong khi CPU thoát ngắt, đường IRQ CAN1_RX0 vẫn ở mức cao nên NVIC đặt lại cờ pending và ISR chạy thêm một lần với FIFO rỗng. Lần nạp sau: thêm bộ đếm số khung đọc được (khác với số lần vào ISR) để khẳng định; đúng thì mới sửa `Can_IsrRx` (đọc lại `RF0R` hoặc `__DSB()` trước khi thoát).
+- **Cần Thắng quyết (bước 4, 08/12)**: (1) đặt tốc độ = 0 khi `dir` đổi chiều dưới 1 km/h? (2) bắt ga về 0 một lần sau khi số bị chặn tự vào? Cả hai hiện đúng spec; nếu đổi thì sửa spec mục 6.3 + `SwcVcu.c` + unit test.
+- **`txBusy` = 679 sau khi bật lại toàn bộ lúc 21:10** (xem bước 2): kiểm thứ tự bật nguồn.
