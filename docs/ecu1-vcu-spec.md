@@ -245,7 +245,7 @@ Kiểm từ trên xuống mỗi lượt `Task_10ms`, gặp dòng đúng đầu t
 | READY | Theo V-10, V-11; K1 chống dội 5 lần đọc liên tiếp (40–50 ms tuỳ pha). Mất `Pedal`: không ra READY, ga = 0, ga chỉ có tác dụng lại sau khi `AccelPedal_pct` về 0 một lần (V-08) |
 | Bảng A | Lúc khởi động tính là mất (Unknown khoảng 0,5 s); Unknown ưu tiên cả khi khoá điện OFF; Warning không cần khoá điện; luôn gửi mọi khung; không gửi SNA |
 | Còi Warning | Bíp ngắt quãng 2 Hz cùng nhịp LED PE2 |
-| Phân công | Thắng tự viết file OIL. Claude Code viết `SwcVcu`, `main`, `schm_com_f407.c` |
+| Phân công | File OIL (`ecu1_vcu/ecu1_vcu.oil`) do Claude app viết theo yêu cầu của Thắng. Claude Code viết `SwcVcu`, `main`, `schm_com_f407.c` |
 | LED PE2 | Chưa điền (đã hàn / chưa hàn) |
 
 **Chốt thêm sau E2** (8 chỗ `SwcVcu` tự chọn khi viết code, Thắng đồng ý cả 8 ngày 08/12):

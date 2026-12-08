@@ -13,6 +13,14 @@ __pycache__/
 *.pyc
 
 # Build của Trampoline (goil + make.py) nằm trong từng app, xem tests/target/.gitignore
+# ECU1 VCU (app Trampoline ngoài tests/target): tạo lại bằng scripts/trampoline_build.sh ecu1_vcu
+ecu1_vcu/ecu1_vcu/
+ecu1_vcu/build/
+ecu1_vcu/build.py
+ecu1_vcu/make.py
+ecu1_vcu/*.map
+ecu1_vcu/*_exe
+ecu1_vcu/*_exe.bin
 
 # OS
 Thumbs.db
