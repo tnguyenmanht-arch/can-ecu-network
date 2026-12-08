@@ -150,8 +150,36 @@ Nạp 21:54:02 (18900 B, verified). Đọc 21:54:05 và 21:54:15: magic đúng n
 
 **Hạn chế đã biết**: mỗi khung CAN vào `CanRxIsr` thừa 1 lần với FIFO rỗng (isrEmpty ≈ rxFrames ≈ 60/s), vô hại. Chi tiết và hướng sửa sau demo (ISR loại 1 + `SchM_Com` dùng `SuspendAllInterrupts`): `docs/ecu1-vcu-spec.md` mục 4.
 
+### 08/12/2026 — nạp lần 4 (`f8c4682` = `bc2afa6` + revert) và kiểm quyết định #9, #10 — ĐẠT
+
+Nạp 21:58:15 (18868 B, verified). Đọc 21:58:19 và 21:58:29 (10,31 s): loops +1033 (~100/s), heartbeat +20 (~2/s), rxFrames +620 (60,1/s), isrEmpty +620 (≈ rxFrames, hạn chế đã biết), isr +1240; err 0, ESR 0, txBusy 0, rxUnknownId 0.
+
+**(a) Đổi chiều thì tốc độ = 0 (#9) — ĐẠT** (candump 0x080 / 0x100):
+
+| Giờ | Cần số / ga | GearActual | Tốc độ, rpm |
+|---|---|---|---|
+| 22:00:18,9 | R, ga 0, đứng yên | R | 0 |
+| 22:00:26,7 | R, ga 11 % | R | bắt đầu lùi ngay (ga 0 lúc vào R nên không phải nạp lại) |
+| 22:00:39 | R, ga 0 | R | lùi 14,41 km/h, −1153 |
+| 22:00:45,7 / 22:00:52,4 | N / D | N, **giữ N** | trôi lùi |
+| 22:01:03,54 | D | N | lùi 1,03 km/h, −82 |
+| **22:01:03,62** | D | **D** | **0,00, rpm 0** (bản `eb1d725`: tiến 1,10 km/h, +88) |
+
+**(b) Số tự vào khi đang giữ ga (#10) — ĐẠT**:
+
+| Giờ | Sự kiện | GearActual | Tốc độ |
+|---|---|---|---|
+| 22:02:57 → 22:03:05 | R, ga 46 % | R | 20,00 km/h lùi, −1600 |
+| 22:03:06,3 / 22:03:07,1 | cần qua N sang D, sau đó ga 100 % | N, giữ N | trôi lùi 19,99 → 1,03 km/h |
+| **22:03:38,82** | D tự vào | **D** | **0,00, rpm 0** (#9) |
+| 22:03:38,82 → 22:04:35,48 | giữ ga 100 % (~57 s) | D | **đứng yên 0,00** (bản `eb1d725`: lao lên 150 km/h) |
+| 22:04:36,26 | ga về 0 lần đầu | D | 0,00 |
+| 22:04:37,44 / 22:04:37,54 | đạp lại 1,5 % → 8 % | D | bắt đầu tăng 0,01 km/h |
+| 22:04:50 | ga 35,5 % | D | 37,17 km/h, 2973 rpm |
+
+`g_ecu1` 22:03:47 (đang giữ ga 100 %, D): READY 1, gearActual D, speed 0, rpm 0, ESR 0, txBusy 0, rxFrames = isrEmpty = 19925. Ghi chú: ECU2 thỉnh thoảng gửi `Gear` = 7 (SNA) lúc cần số đang chuyển vị trí (22:02:42–43, 22:02:58); ECU1 giữ số, đúng V-02.
+
 ## Việc còn dở
 
 - **ISR CAN vào thừa** (hạn chế đã biết, xem trên): sau demo đổi `CanRxIsr` sang ISR loại 1 + `SchM_Com` dùng `SuspendAllInterrupts`/`ResumeAllInterrupts`, sửa OIL, kiểm lại trên bus.
 - **Trước demo: nạp lại ECU2, ECU3 với `Can.c` mới** (bản `bc2afa6`: đọc lại RF0R + DSB, `Can_IsrRx` trả số khung; build F103 đạt 0 cảnh báo, chưa nạp).
-- **Kiểm trên board 2 quyết định sau bước 4** (#9 đổi chiều thì tốc độ = 0, #10 vào D/R thì ga phải về 0; code `fbec31e`, unit test 363/363): (a) đang lùi gạt D → lúc vào D tốc độ, rpm = 0; (b) giữ ga 100 % lúc D tự vào → xe không chạy tới khi ga về 0.
