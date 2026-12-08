@@ -40,8 +40,8 @@ Lấy nguyên từ Sổ tay. Cột "Tín hiệu DBC / chân" là phần thêm v�
 | V-07 | Giữ | Khi khoá điện ON, có cửa mở và `VehicleSpeed` ≤ 3 km/h thì trong ≤ 200 ms LED PE2 sáng liên tục, buzzer im (nhắc nhẹ) | ra: PE2, `DoorWarnLevel` = 1 | Thắng, 28/10 |
 | V-08 | Giữ | Khi không nhận `Pedal` quá 100 ms, hoặc nhận `AccelPedal_pct` = SNA, thì VCU coi ga = 0 (xe chậm dần về 0, không phanh gấp), vẫn gửi `VehSpeed` như thường, báo lỗi qua V-12. Khi `Pedal` có lại, ga chỉ có tác dụng sau khi `AccelPedal_pct` về 0 một lần. Không ngắt khỏi bus | vào: timeout 0x080, `AccelPedal_pct`; ra: `PedalLost` | Kiến trúc, câu 3.4 |
 | V-09 | Giữ | Khi không nhận `BodyStatus` quá 500 ms thì trạng thái cửa là "không biết": tắt V-06, V-07; LED PE2 nháy chậm 0,5 Hz, buzzer im; báo lỗi qua V-12. Có lại `BodyStatus` thì hoạt động bình thường | vào: timeout 0x300; ra: `BodyLost`, `DoorWarnLevel` = 3, PE2 | Mới, 29/10 |
-| V-10 | Giữ | Khi PD3 = 0 ổn định ≥ 50 ms (công tắc số 1 gạt về phía USB-C) thì khoá điện ON; PD3 = 1 thì OFF. Khi OFF: READY = 0, ga không tác dụng, xe chậm dần về 0, VCU vẫn gửi mọi message | vào: PD3; ra: `IgnitionOn` | Ý tưởng 22/10 |
-| V-11 | Giữ | Khi khoá điện ON, `Brake` = 1 và bấm K1 (PE1, chống dội 50 ms) thì READY = 1. Chưa READY thì bỏ qua ga. READY về 0 khi khoá điện OFF, hoặc khi bấm K1 lúc `VehicleSpeed` < 1 km/h; bấm K1 khi xe đang chạy thì bỏ qua | vào: PE1, `Brake`; ra: `ReadyState` | Ý tưởng 22/10 |
+| V-10 | Giữ | Khi PD3 = 0 ổn định 5 lần đọc liên tiếp, 40–50 ms tuỳ pha *(sửa 08/12, Sổ tay ghi "≥ 50 ms")* (công tắc số 1 gạt về phía USB-C) thì khoá điện ON; PD3 = 1 thì OFF. Khi OFF: READY = 0, ga không tác dụng, xe chậm dần về 0, VCU vẫn gửi mọi message | vào: PD3; ra: `IgnitionOn` | Ý tưởng 22/10 |
+| V-11 | Giữ | Khi khoá điện ON, `Brake` = 1 và bấm K1 (PE1, chống dội 5 lần đọc liên tiếp, 40–50 ms tuỳ pha) thì READY = 1. Chưa READY thì bỏ qua ga. READY về 0 khi khoá điện OFF, hoặc khi bấm K1 lúc `VehicleSpeed` < 1 km/h; bấm K1 khi xe đang chạy thì bỏ qua | vào: PE1, `Brake`; ra: `ReadyState` | Ý tưởng 22/10 |
 | V-12 | Giữ | VCU gửi một message trạng thái mới mỗi 100 ms gồm: khoá điện, READY, trạng thái cảnh báo cửa (0 tắt, 1 nhắc nhẹ V-07, 2 cảnh báo V-06, 3 mất ECU3 V-09), cờ mất `Pedal`, cờ mất `BodyStatus`. Tên, ID, vị trí bit chốt ở 3b | 0x110 `VcuStatus` (DBC 1.0) | ĐACN, 25/10 |
 | V-13 | Để sau | Đo điện áp nguồn thật qua PB0 (ADC, cầu chia 1/11). Phần mở rộng, cần thầy duyệt | PB0 | Ý tưởng 22/10 |
 | V-14 | Để sau | Mô-tơ M1 + encoder thay mô hình tốc độ. Phần mở rộng, cần thầy duyệt; chỉ làm nếu xong GĐ 8 sớm | — | Ý tưởng 22/10 |
@@ -174,12 +174,13 @@ Công thức `BattVoltage` là giả định tuyến tính để vừa dải 350
 
 ### 6.1 Khoá điện (V-10)
 
-PD3 đọc mỗi 10 ms (bước ①). Mức mới phải giữ nguyên ≥ 50 ms (5 lượt liên tiếp) mới đổi `IgnitionOn`.
+PD3 đọc mỗi 10 ms (bước ①). Mức mới phải đọc được 5 lần đọc liên tiếp (40–50 ms tuỳ pha) mới đổi
+`IgnitionOn`: lần đọc đầu tiên rơi vào bất kỳ chỗ nào trong 10 ms đầu sau khi chân đổi mức.
 Áp dụng cả chiều ON → OFF. PD3 = 0 là ON.
 
 ### 6.2 READY (V-11)
 
-K1 chống dội 50 ms; chỉ xét **sườn nhấn** (từ nhả sang nhấn sau chống dội).
+K1 chống dội 5 lần đọc liên tiếp (40–50 ms tuỳ pha); chỉ xét **sườn nhấn** (từ nhả sang nhấn sau chống dội).
 
 ```
 NOT_READY ──[IgnitionOn = 1 ∧ Brake = 1 ∧ sườn nhấn K1]──► READY
@@ -241,11 +242,24 @@ Kiểm từ trên xuống mỗi lượt `Task_10ms`, gặp dòng đúng đầu t
 | Chỗ tự thêm trong spec | Đồng ý cả 6: `BattVoltage` = 350 + 0,5·SOC; R kéo 0,5 × `A_MAX` và `DRAIN` 0,05 %/s theo `ecu_sim.py`; mất `Pedal` coi `Brake` = 0; PD3 chống dội cả hai chiều; nhớ `dir` để chặn lách qua N; nháy 50 % đếm theo lượt `Task_10ms` |
 | Việc sau (ĐACN) | Giả lập đổi `BattVoltage` sang 350 + 0,5·SOC |
 | `GearActual` | Theo V-02; khởi động ở P; chặn cả đổi chiều lách qua N khi ≥ 1 km/h |
-| READY | Theo V-10, V-11; K1 chống dội 50 ms. Mất `Pedal`: không ra READY, ga = 0, ga chỉ có tác dụng lại sau khi `AccelPedal_pct` về 0 một lần (V-08) |
+| READY | Theo V-10, V-11; K1 chống dội 5 lần đọc liên tiếp (40–50 ms tuỳ pha). Mất `Pedal`: không ra READY, ga = 0, ga chỉ có tác dụng lại sau khi `AccelPedal_pct` về 0 một lần (V-08) |
 | Bảng A | Lúc khởi động tính là mất (Unknown khoảng 0,5 s); Unknown ưu tiên cả khi khoá điện OFF; Warning không cần khoá điện; luôn gửi mọi khung; không gửi SNA |
 | Còi Warning | Bíp ngắt quãng 2 Hz cùng nhịp LED PE2 |
 | Phân công | Thắng tự viết file OIL. Claude Code viết `SwcVcu`, `main`, `schm_com_f407.c` |
 | LED PE2 | Chưa điền (đã hàn / chưa hàn) |
+
+**Chốt thêm sau E2** (8 chỗ `SwcVcu` tự chọn khi viết code, Thắng đồng ý cả 8 ngày 08/12):
+
+| # | Chủ đề | Quyết định |
+|---|---|---|
+| 1 | `Gear` = 4, 5, 6 | DBC không định nghĩa: xử lý như SNA, giữ số cũ |
+| 2 | Ga thô 201–254 | Vượt 100 % nhưng không phải SNA: coi là không hợp lệ như SNA (ga = 0, phải về 0 một lần mới có tác dụng lại) |
+| 3 | Tốc độ dùng trong một lượt | READY và cài số dùng tốc độ của lượt trước; Bảng A dùng tốc độ vừa tính trong lượt |
+| 4 | Lệnh cài số bị chặn | Không bỏ đi mà chờ: khi đủ điều kiện thì tự vào, không cần gạt lại. Lý do: `Gear` là vị trí cần số, ECU2 gửi liên tục mỗi 20 ms, nên cần số còn ở D nghĩa là người lái vẫn đang yêu cầu D |
+| 5 | Ga lúc khởi động | Khởi động tính là mất `Pedal` (V-08), nên phải nhả ga về 0 một lần thì ga mới có tác dụng |
+| 6 | Vùng trễ 2–3 km/h của Warning | Chỉ giữ Warning khi lượt trước đang là Warning. Đóng cửa (về Off) rồi mở lại lúc 2,5 km/h thì ra Reminder, không ra Warning |
+| 7 | Chống dội PD3, K1 | 5 lần đọc liên tiếp giống nhau, lần đọc đầu tiên thấy mức mới cũng tính: 40–50 ms tuỳ pha (cùng cách ECU2, ECU3) |
+| 8 | Pha nháy | Mỗi lần vào mức mới (Warning, Unknown) thì bắt đầu ở pha bật, để đáp ứng ≤ 200 ms của V-06 |
 
 ## 8. Đối chiếu với DBC 1.0
 

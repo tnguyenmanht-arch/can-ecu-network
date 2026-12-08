@@ -319,6 +319,12 @@ static void test_gear_hold(void)
     pedal(0, 0, VCU_GEAR_R); pedal_lost(); run(15);
     CHECK(s_out.gearActual == VCU_GEAR_D && s_out.pedalLost == 1U);
     pedal(0, 0, VCU_GEAR_R); run(1);   CHECK(s_out.gearActual == VCU_GEAR_R);   /* có lại, đứng yên */
+    /* Gear = 4, 5, 6: DBC không định nghĩa, Rte_Read_Gear vẫn trả RTE_E_OK (chỉ 7 là SNA).
+     * Quyết định #1 (08/12): coi như SNA, giữ số cũ — kể cả lúc đứng yên (mọi số khác đều được vào). */
+    pedal(0, 0, 4); run(3);            CHECK(s_out.gearActual == VCU_GEAR_R);
+    pedal(0, 0, 5); run(3);            CHECK(s_out.gearActual == VCU_GEAR_R);
+    pedal(0, 0, 6); run(3);            CHECK(s_out.gearActual == VCU_GEAR_R);
+    pedal(0, 0, VCU_GEAR_N); run(1);   CHECK(s_out.gearActual == VCU_GEAR_N);   /* số hợp lệ vẫn vào được */
 }
 
 /* UT-VCU-12 (V-04): pin giảm theo % ga × thời gian; điện áp 350–400 V */
