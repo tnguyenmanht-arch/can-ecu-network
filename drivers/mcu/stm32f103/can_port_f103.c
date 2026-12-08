@@ -26,3 +26,8 @@ void can_port_enable_rx_irq(void)
 {
     NVIC_EnableIRQ(USB_LP_CAN1_RX0_IRQn);
 }
+
+void can_port_clear_rx_pending(void)
+{
+    NVIC_ClearPendingIRQ(USB_LP_CAN1_RX0_IRQn);
+}

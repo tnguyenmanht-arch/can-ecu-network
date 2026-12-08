@@ -288,11 +288,15 @@ uint8_t Can_IsrRx(void)
         count++;
     }
 
-    /* Trước khi thoát ngắt: đọc lại RF0R rồi DSB, để lệnh ghi RFOM0 cuối cùng chắc chắn tới bxCAN
-     * và đường IRQ CAN RX0 đã hạ trước khi CPU rời ISR. Nghi vấn 08/12 (ECU1): ghi trễ ("late write")
-     * làm NVIC đặt lại cờ chờ -> vào ISR lần hai với FIFO rỗng (số lần vào ISR = 2 × số khung) */
-    (void)CAN1->RF0R;
-    __DSB();
+    /* Vào ISR thừa (08/12, ECU1): đo trên bus thật isr = rxFrames + isrEmpty, cứ mỗi khung lại có
+     * 1 lần vào với FIFO rỗng. Đọc lại RF0R + DSB (bản bc2afa6) KHÔNG hết -> không phải ghi trễ.
+     * Nghi: Trampoline chạy thân ISR2 sau khi ngắt phần cứng đã thoát; lúc thoát FIFO còn khung,
+     * đường IRQ (theo mức) còn cao nên NVIC đặt lại cờ chờ. Sửa: FIFO đã rỗng thì xoá cờ chờ.
+     * Không mất khung: khung tới sau lần kiểm này kéo đường IRQ lên lại, NVIC đặt lại cờ. */
+    if ((CAN1->RF0R & CAN_RF0R_FMP0) == 0U)
+    {
+        can_port_clear_rx_pending();
+    }
 
     return count;
 }

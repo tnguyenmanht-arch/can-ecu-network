@@ -119,7 +119,22 @@ Hai điểm đúng spec nhưng cần Thắng quyết (chưa sửa):
 1. **Đổi chiều tức thì dưới 1 km/h**: vào D lúc đang trôi lùi 1,01 km/h → lượt sau thành tiến 1,10 km/h (rpm −81 → +88); vào R lúc trôi tiến 0,99 km/h → rpm −79. Mô hình giữ độ lớn tốc độ khi `dir` đổi. Có thể đặt tốc độ = 0 khi đổi chiều.
 2. **Số tự vào khi đang giữ ga**: theo quyết định #4 (cần số gửi liên tục, lệnh bị chặn tự vào khi đủ điều kiện), D tự vào lúc 21:34:17 trong khi ga 100 % → xe lao lên 150 km/h không cần thao tác thêm. Có thể bắt ga về 0 một lần sau khi số tự vào (giống V-08).
 
+### 08/12/2026 — nạp lần 2 (`bc2afa6`: đọc lại RF0R + DSB, bộ đếm rxFrames / isrEmpty)
+
+Nạp 21:50:39 (18868 B, verified). Ga 0, khoá điện OFF. Đọc 2 lần cách 10,33 s:
+
+| | 21:50:43,3 | 21:50:53,7 | Hiệu | Theo giây |
+|---|---|---|---|---|
+| loops | 363 | 1396 | +1033 | ~100/s |
+| isr | 434 | 1676 | +1242 | ~120/s |
+| rxFrames | 217 | 838 | +621 | 60,1/s (0x080 + 0x300) |
+| isrEmpty | 218 | 838 | +620 | **60/s** |
+| err / ESR / txBusy / rxUnknownId | 0 | 0 | | |
+
+**KHÔNG ĐẠT phần ISR**: isr = rxFrames + isrEmpty, mỗi khung đúng 1 lần vào thừa với FIFO rỗng. Đọc lại RF0R + DSB không hết → không phải ghi trễ. Nghi Trampoline chạy thân ISR2 sau khi ngắt phần cứng đã thoát (lúc đó FIFO còn khung, đường IRQ theo mức còn cao → NVIC đặt lại cờ chờ). Bản sửa tiếp: `can_port_clear_rx_pending()` (`NVIC_ClearPendingIRQ`) khi FIFO đã rỗng, chờ nạp.
+
 ## Việc còn dở
 
-- **ISR CAN gọi gấp đôi số khung** (08/12): `isr` ~120/s trong khi ECU1 nhận 60 khung/s. Nghi ghi `RFOM0` ở cuối ISR là "late write". **Đã sửa (chưa nạp):** `Can_IsrRx` đọc lại `RF0R` + `__DSB()` trước khi thoát và trả số khung đọc được; `g_ecu1.rxFrames` (+44), `g_ecu1.isrEmpty` (+48). Sau khi nạp: mong đợi isr ≈ rxFrames ≈ 60/s, isrEmpty không tăng. Lưu ý: vòng lặp cũ đã đọc `RF0R` sau lần nhả cuối (lượt kiểm FIFO rỗng), nên nếu isrEmpty vẫn tăng thì nguyên nhân khác (ví dụ NVIC giữ cờ chờ) → thử `NVIC_ClearPendingIRQ` sau khi FIFO rỗng.
+- **ISR CAN gọi gấp đôi số khung** (08/12): đã khẳng định bằng `rxFrames` / `isrEmpty` (bản `bc2afa6`, xem trên). Bản sửa `NVIC_ClearPendingIRQ` khi FIFO rỗng đã build, **chờ nạp**; mong đợi isr ≈ rxFrames ≈ 60/s, isrEmpty không tăng.
+- **Trước demo: nạp lại ECU2, ECU3 với `Can.c` mới** (đọc lại FIFO, xoá cờ chờ NVIC; build F103 đã đạt 0 cảnh báo, chưa nạp).
 - **Cần Thắng quyết (bước 4, 08/12)**: (1) đặt tốc độ = 0 khi `dir` đổi chiều dưới 1 km/h? (2) bắt ga về 0 một lần sau khi số bị chặn tự vào? Cả hai hiện đúng spec; nếu đổi thì sửa spec mục 6.3 + `SwcVcu.c` + unit test.
