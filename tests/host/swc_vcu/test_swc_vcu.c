@@ -291,7 +291,8 @@ static void test_gear_reverse(void)
         else if (prev < 1.0f)               { ok_block = 0; break; }
     }
     CHECK(switched == 1 && ok_block == 1);
-    CHECK(s_out.motorRpm > 0);                                                  /* đã sang D: rpm dương */
+    /* Quyết định 08/12 (a): đổi chiều lùi -> tiến thì tốc độ = 0 (trước 08/12: còn ~0,99 km/h, rpm dương) */
+    CHECK(s_out.vehicleSpeed == 0 && s_out.motorRpm == 0);
 }
 
 /* UT-VCU-10 (V-02, biên 1 km/h): vào P chỉ khi tốc độ < 1 km/h */
@@ -512,6 +513,127 @@ static void test_warning_exit(void)
     CHECK(s_out.doorWarnLevel == VCU_DWL_OFF && s_out.ledWarn == 0U);
 }
 
+/* Trôi ở số N (ga 0) cho tới khi tốc độ < kmh */
+static void coast_n_below(float kmh)
+{
+    int i;
+    pedal(0, 0, VCU_GEAR_N);
+    for (i = 0; i < 100000 && s_out.speedKmh >= kmh; i++) { run(1); }
+}
+
+/* UT-VCU-20 (V-02, V-03, spec 6.3, quyết định 08/12 a): đổi chiều chạy thì tốc độ = 0;
+ * vào lại số cùng chiều thì KHÔNG đặt lại tốc độ */
+static void test_dir_change_zero(void)
+{
+    float before;
+
+    /* Ca đúng: trôi tiến ở N, xuống dưới 1 km/h, gạt R -> R, tốc độ 0, rpm 0 (không phải −79) */
+    go_ready(); drive_to(3.0f, VCU_GEAR_D);
+    coast_n_below(1.0f);
+    CHECK(s_out.speedKmh > 0.9f && s_out.gearActual == VCU_GEAR_N);   /* điều kiện phép thử: còn ~0,99 km/h */
+    pedal(0, 0, VCU_GEAR_R); run(1);
+    CHECK(s_out.gearActual == VCU_GEAR_R);
+    CHECK(s_out.vehicleSpeed == 0 && s_out.motorRpm == 0);
+    run(10);                           CHECK(s_out.vehicleSpeed == 0);   /* ga 0: đứng yên, không trôi tiếp */
+
+    /* Biên 1 km/h: lượt trước còn ≥ 1 km/h thì R bị chặn, tốc độ KHÔNG bị đặt 0 */
+    go_ready(); drive_to(3.0f, VCU_GEAR_D);
+    pedal(0, 0, VCU_GEAR_N);
+    while (s_out.speedKmh >= 1.01f) { run(1); }
+    CHECK(s_out.speedKmh >= 1.0f);
+    before = s_out.speedKmh;
+    pedal(0, 0, VCU_GEAR_R); run(1);
+    CHECK(s_out.gearActual == VCU_GEAR_N);
+    CHECK(absf(s_out.speedKmh - coast_kmh(before)) < TOL_KMH);           /* vẫn trôi như thường */
+
+    /* Cùng chiều: trôi tiến ở N dưới 1 km/h, gạt D -> D, tốc độ trôi tiếp (không về 0) */
+    go_ready(); drive_to(3.0f, VCU_GEAR_D);
+    coast_n_below(1.0f);
+    before = s_out.speedKmh;
+    pedal(0, 0, VCU_GEAR_D); run(1);
+    CHECK(s_out.gearActual == VCU_GEAR_D);
+    CHECK(absf(s_out.speedKmh - coast_kmh(before)) < TOL_KMH && s_out.vehicleSpeed > 0);
+
+    /* Cùng chiều lùi: R -> N -> R dưới 1 km/h không đặt lại; vào P (không đổi chiều) cũng không */
+    go_ready(); pedal(0, 0, VCU_GEAR_R); run(1); drive_to(3.0f, VCU_GEAR_R);
+    coast_n_below(1.0f);
+    before = s_out.speedKmh;
+    pedal(0, 0, VCU_GEAR_R); run(1);
+    CHECK(s_out.gearActual == VCU_GEAR_R && s_out.motorRpm < 0);
+    CHECK(absf(s_out.speedKmh - coast_kmh(before)) < TOL_KMH);
+    before = s_out.speedKmh;
+    pedal(0, 0, VCU_GEAR_P); run(1);
+    CHECK(s_out.gearActual == VCU_GEAR_P);
+    /* P: cản lăn + phanh 6 m/s² (spec mục 5), không đặt 0 do đổi chiều */
+    CHECK(absf(s_out.speedKmh - (coast_kmh(before) - SPEC_BRAKE * SPEC_DT * 3.6f)) < TOL_KMH ||
+          (s_out.vehicleSpeed == 0 && coast_kmh(before) < SPEC_BRAKE * SPEC_DT * 3.6f));
+}
+
+/* UT-VCU-21 (V-01, V-08, spec 6.3, quyết định 08/12 b): mỗi lần GearActual đổi sang D hoặc R
+ * (tự vào hay gạt tay) thì ga phải về 0 một lần mới có tác dụng */
+static void test_gear_rearm(void)
+{
+    int i, switched = 0, bad = 0;
+    float before;
+
+    /* Ca "D tự vào khi ga 100 %" (bước 4, 08/12): lùi 20 km/h, giữ ga 100 %, gạt cần R -> N -> D
+     * (cần số thật luôn đi qua N) -> giữ N tới < 1 km/h rồi D tự vào */
+    go_ready(); pedal(0, 0, VCU_GEAR_R); run(1); drive_to(20.0f, VCU_GEAR_R);
+    pedal(200, 0, VCU_GEAR_N); run(1);  CHECK(s_out.gearActual == VCU_GEAR_N);
+    pedal(200, 0, VCU_GEAR_D);
+    for (i = 0; i < 100000 && !switched; i++)
+    {
+        run(1);
+        if (s_out.gearActual == VCU_GEAR_D) { switched = 1; }
+        else if (s_out.gearActual != VCU_GEAR_N) { bad = 1; }
+    }
+    CHECK(switched == 1 && bad == 0);
+    CHECK(s_out.vehicleSpeed == 0);                                        /* (a) */
+    run(500);                                                              /* 5 s giữ ga 100 % */
+    CHECK(s_out.gearActual == VCU_GEAR_D && s_out.readyState == 1U);
+    CHECK(s_out.vehicleSpeed == 0);                                        /* (b): không tăng */
+    pedal(150, 0, VCU_GEAR_D); run(100);
+    CHECK(s_out.vehicleSpeed == 0);                                        /* ga đổi nhưng chưa về 0 */
+    pedal(0, 0, VCU_GEAR_D); run(1);                                       /* về 0 một lần */
+    pedal(200, 0, VCU_GEAR_D); run(1);
+    CHECK(s_out.vehicleSpeed == 11);                                       /* như UT-VCU-05: 0,108 km/h */
+
+    /* Gạt tay N -> D khi đứng yên, ga đang 100 %: ga chưa tác dụng */
+    go_ready(); pedal(0, 0, VCU_GEAR_N); run(1);
+    pedal(200, 0, VCU_GEAR_N); run(10);
+    pedal(200, 0, VCU_GEAR_D); run(1);  CHECK(s_out.gearActual == VCU_GEAR_D);
+    run(200);                           CHECK(s_out.vehicleSpeed == 0);
+    pedal(0, 0, VCU_GEAR_D); run(1);
+    pedal(200, 0, VCU_GEAR_D); run(1);  CHECK(s_out.vehicleSpeed == 11);
+
+    /* Gạt tay N -> R, ga đang 100 %: ga chưa tác dụng; về 0 rồi đạp -> lùi (0,054 km/h, rpm −4) */
+    go_ready(); pedal(0, 0, VCU_GEAR_N); run(1);
+    pedal(200, 0, VCU_GEAR_N); run(10);
+    pedal(200, 0, VCU_GEAR_R); run(200); CHECK(s_out.gearActual == VCU_GEAR_R && s_out.vehicleSpeed == 0);
+    pedal(0, 0, VCU_GEAR_R); run(1);
+    pedal(200, 0, VCU_GEAR_R); run(1);  CHECK(s_out.vehicleSpeed == 5 && s_out.motorRpm == -4);
+
+    /* Biên: gạt D đúng lượt ga = 0 -> lượt sau đạp ga là có tác dụng ngay (không trễ thêm lượt) */
+    go_ready(); pedal(0, 0, VCU_GEAR_N); run(1);
+    pedal(0, 0, VCU_GEAR_D); run(1);    CHECK(s_out.gearActual == VCU_GEAR_D);
+    pedal(200, 0, VCU_GEAR_D); run(1);  CHECK(s_out.vehicleSpeed == 11);
+
+    /* Cùng chiều đang chạy: D -> N -> D ở 30 km/h, giữ ga 100 % -> vào D nhưng chỉ trôi */
+    go_ready(); drive_to(30.0f, VCU_GEAR_D);
+    pedal(200, 0, VCU_GEAR_N); run(1);  CHECK(s_out.gearActual == VCU_GEAR_N);
+    before = s_out.speedKmh;
+    pedal(200, 0, VCU_GEAR_D); run(1);  CHECK(s_out.gearActual == VCU_GEAR_D);
+    CHECK(absf(s_out.speedKmh - coast_kmh(before)) < TOL_KMH);             /* không kéo */
+    run(100);                           CHECK(s_out.speedKmh < before);
+    pedal(0, 0, VCU_GEAR_D); run(1);
+    before = s_out.speedKmh;
+    pedal(200, 0, VCU_GEAR_D); run(1);  CHECK(s_out.speedKmh > before);    /* có tác dụng lại */
+
+    /* Giữ nguyên D (không đổi số) thì ga giữ liên tục vẫn có tác dụng: không hạ cờ mỗi lượt */
+    go_ready(); pedal(200, 0, VCU_GEAR_D); run(100);
+    before = s_out.speedKmh; run(100);  CHECK(s_out.speedKmh > before && before > 0.0f);
+}
+
 int main(void)
 {
     test_boot();
@@ -533,8 +655,10 @@ int main(void)
     test_unknown();
     test_warning_band();
     test_warning_exit();
+    test_dir_change_zero();
+    test_gear_rearm();
     CHECK(g_level_sna == 0);           /* không lượt nào gửi DoorWarnLevel = SNA (spec 6.4) */
 
-    printf("SwcVcu: %d/%d kiem tra dat (19 nhom test, %d luot Step)\n", g_check - g_fail, g_check, g_steps);
+    printf("SwcVcu: %d/%d kiem tra dat (21 nhom test, %d luot Step)\n", g_check - g_fail, g_check, g_steps);
     return (g_fail == 0) ? 0 : 1;
 }

@@ -208,6 +208,15 @@ Hàng D và R chặn cả việc **lách qua N** để đổi chiều: đang lù
 Khi khởi động: `GearActual` = P, `dir` = tiến. `dir` chỉ đổi khi cài được D hoặc R; vào P, N giữ nguyên `dir`.
 `dir` cũng quyết định dấu `MotorRpm` (V-03).
 
+Hai quy tắc thêm khi cài được số (Thắng quyết 08/12 tối, sau bước 4 test trên bus thật):
+
+- **(a) `dir` đổi (D ↔ R) thì tốc độ = 0.** Đổi chiều chỉ xảy ra khi < 1 km/h (bảng trên), nên đây là giản
+  lược mô hình: bỏ bước nhảy < 1 km/h. Trước đó mô hình giữ độ lớn tốc độ, xe đang trôi lùi 1,01 km/h vào D
+  thì lượt sau thành tiến 1,10 km/h (`MotorRpm` −81 → +88). Vào lại số cùng chiều, hoặc vào P, N: không đặt lại.
+- **(b) Mỗi khi `GearActual` đổi sang D hoặc R** (tự vào theo quyết định #4 hay gạt tay) thì ga phải về 0
+  một lần mới có tác dụng (dùng lại cơ chế V-08). Giữ nguyên D hoặc R thì không ảnh hưởng. Nếu ga đang
+  = 0 đúng lượt số vào thì ga có tác dụng ngay từ lượt sau.
+
 ### 6.4 Mức cảnh báo cửa — Bảng A
 
 Kiểm từ trên xuống mỗi lượt `Task_10ms`, gặp dòng đúng đầu tiên thì dừng. Thứ tự dòng là thứ tự ưu tiên.
@@ -255,11 +264,18 @@ Kiểm từ trên xuống mỗi lượt `Task_10ms`, gặp dòng đúng đầu t
 | 1 | `Gear` = 4, 5, 6 | DBC không định nghĩa: xử lý như SNA, giữ số cũ |
 | 2 | Ga thô 201–254 | Vượt 100 % nhưng không phải SNA: coi là không hợp lệ như SNA (ga = 0, phải về 0 một lần mới có tác dụng lại) |
 | 3 | Tốc độ dùng trong một lượt | READY và cài số dùng tốc độ của lượt trước; Bảng A dùng tốc độ vừa tính trong lượt |
-| 4 | Lệnh cài số bị chặn | Không bỏ đi mà chờ: khi đủ điều kiện thì tự vào, không cần gạt lại. Lý do: `Gear` là vị trí cần số, ECU2 gửi liên tục mỗi 20 ms, nên cần số còn ở D nghĩa là người lái vẫn đang yêu cầu D |
+| 4 | Lệnh cài số bị chặn | Không bỏ đi mà chờ: khi đủ điều kiện thì tự vào, không cần gạt lại. Lý do: `Gear` là vị trí cần số, ECU2 gửi liên tục mỗi 20 ms, nên cần số còn ở D nghĩa là người lái vẫn đang yêu cầu D. *(Lý do này bỏ sót trường hợp đang giữ ga; bổ sung ở #10)* |
 | 5 | Ga lúc khởi động | Khởi động tính là mất `Pedal` (V-08), nên phải nhả ga về 0 một lần thì ga mới có tác dụng |
 | 6 | Vùng trễ 2–3 km/h của Warning | Chỉ giữ Warning khi lượt trước đang là Warning. Đóng cửa (về Off) rồi mở lại lúc 2,5 km/h thì ra Reminder, không ra Warning |
 | 7 | Chống dội PD3, K1 | 5 lần đọc liên tiếp giống nhau, lần đọc đầu tiên thấy mức mới cũng tính: 40–50 ms tuỳ pha (cùng cách ECU2, ECU3) |
 | 8 | Pha nháy | Mỗi lần vào mức mới (Warning, Unknown) thì bắt đầu ở pha bật, để đáp ứng ≤ 200 ms của V-06 |
+
+**Chốt thêm sau bước 4 test trên bus thật** (Thắng quyết 08/12 tối, chi tiết ở mục 6.3):
+
+| # | Chủ đề | Quyết định |
+|---|---|---|
+| 9 | Đổi chiều chạy | `dir` đổi (D ↔ R) thì tốc độ = 0 (giản lược mô hình, bước nhảy < 1 km/h) |
+| 10 | Số kéo vừa vào | Mỗi khi `GearActual` đổi sang D hoặc R (tự vào hay gạt tay) thì ga phải về 0 một lần mới có tác dụng (cơ chế V-08). **Bổ sung cho #4:** lý do của #4 ghi chiều 08/12 bỏ sót trường hợp người lái đang giữ ga lúc số bị chặn tự vào. Test bước 4: lùi 20 km/h, gạt D, giữ ga 100 % → D tự vào lúc < 1 km/h và xe lao lên 150 km/h không cần thao tác thêm |
 
 ## 8. Đối chiếu với DBC 1.0
 

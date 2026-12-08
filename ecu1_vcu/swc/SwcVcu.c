@@ -63,7 +63,7 @@ static uint8_t  s_k1Prev;        /* K1 đã chống dội ở lượt trước, 
 static uint8_t  s_ready;
 static uint8_t  s_gear;          /* GearActual */
 static uint8_t  s_dir;           /* chiều chạy: DIR_FWD / DIR_REV */
-static uint8_t  s_accelArmed;    /* 1 = ga đã về 0 sau lần không hợp lệ gần nhất */
+static uint8_t  s_accelArmed;    /* 1 = ga đã về 0 sau lần không hợp lệ / lần vào D, R gần nhất */
 static float    s_v;             /* tốc độ, m/s, luôn ≥ 0 */
 static float    s_soc;           /* % */
 static uint8_t  s_lowBatt;
@@ -106,9 +106,18 @@ static void change_gear(uint8_t req, float kmh)
     }
     if (ok != 0U)
     {
+        uint8_t newDir = s_dir;
+        if (req == VCU_GEAR_D) { newDir = DIR_FWD; }  /* chỉ D, R đổi chiều; P, N giữ nguyên */
+        if (req == VCU_GEAR_R) { newDir = DIR_REV; }
+        /* Quyết định 08/12 (a): đổi chiều chạy thì tốc độ = 0. Chỉ đổi được khi < 1 km/h (bảng trên),
+         * nên đây là giản lược mô hình (bỏ bước nhảy < 1 km/h), tránh xe "lật chiều" tức thì */
+        if (newDir != s_dir) { s_v = 0.0f; }
+        /* Quyết định 08/12 (b): số kéo (D, R) vừa vào, tự vào hay gạt tay, thì ga phải về 0
+         * một lần mới có tác dụng (dùng lại cơ chế V-08). Tránh xe tự lao đi khi lệnh số bị
+         * chặn tự vào lúc người lái đang giữ ga */
+        if (req != s_gear && (req == VCU_GEAR_D || req == VCU_GEAR_R)) { s_accelArmed = 0U; }
         s_gear = req;
-        if (req == VCU_GEAR_D) { s_dir = DIR_FWD; }   /* chỉ D, R đổi chiều; P, N giữ nguyên */
-        if (req == VCU_GEAR_R) { s_dir = DIR_REV; }
+        s_dir  = newDir;
     }
 }
 
@@ -162,14 +171,6 @@ void SwcVcu_Step(const SwcVcu_InType *in, SwcVcu_OutType *out)
     brakeEff  = (pedalLost == 0U && in->brakeSt == RTE_E_OK && in->brake == 1) ? 1U : 0U;
     accelValid = (pedalLost == 0U && in->accelSt == RTE_E_OK &&
                   in->accel >= 0 && in->accel <= ACCEL_RAW_MAX) ? 1U : 0U;
-    if (accelValid == 0U)
-    {
-        s_accelArmed = 0U;               /* mất khung / SNA / ngoài dải: phải nạp lại */
-    }
-    else if (in->accel == 0)
-    {
-        s_accelArmed = 1U;               /* ga về 0 một lần: từ lượt này ga có tác dụng */
-    }
 
     /* 3. Khoá điện, READY (V-10, V-11) */
     if (s_ign.stable == 0U)
@@ -191,7 +192,17 @@ void SwcVcu_Step(const SwcVcu_InType *in, SwcVcu_OutType *out)
     /* 4. Cài số (V-02): Gear SNA, ngoài 0..3, hoặc mất Pedal -> giữ số cũ */
     if (pedalLost == 0U && in->gearSt == RTE_E_OK && in->gear >= 0 && in->gear <= (int32_t)VCU_GEAR_D)
     {
-        change_gear((uint8_t)in->gear, kmhPrev);
+        change_gear((uint8_t)in->gear, kmhPrev);   /* có thể hạ s_accelArmed (quyết định 08/12 b) */
+    }
+
+    /* 4b. Nạp lại ga (V-08): đặt SAU cài số, để số vừa vào mà ga đang 0 thì có tác dụng ngay lượt này */
+    if (accelValid == 0U)
+    {
+        s_accelArmed = 0U;               /* mất khung / SNA / ngoài dải: phải nạp lại */
+    }
+    else if (in->accel == 0)
+    {
+        s_accelArmed = 1U;               /* ga về 0 một lần: từ lượt này ga có tác dụng */
     }
 
     /* 5a. Ga hiệu dụng (V-01, V-08, V-10, V-11): phanh thắng ga; P, N ga không tác dụng */
