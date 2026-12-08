@@ -223,3 +223,26 @@ Ghi nhận khác:
 - **Kế hoạch kiểm:** để ECU3 chạy yên 30 phút, không chạm công tắc/nút, rồi đọc lại. `g_ecu3` **không có bộ đếm nút riêng**: đọc `lock` (+0x18) —
   `LockSource` còn 3 (SNA lúc khởi động) là không có lần nhận bấm nào; = 2 là có (LockState cho biết chẵn/lẻ). Muốn đếm chính xác số lần
   cần thêm bộ đếm sườn PA7 vào `g_ecu3` (sửa `main.c`, chưa làm).
+
+## Kết quả — nạp lại với `Can.c` mới (08/12/2026, build từ `main` `b9b908b`)
+
+`Can.c` mới: `Can_IsrRx` trả số khung, đọc lại RF0R + DSB sau vòng đọc FIFO0 (commit `bc2afa6`). Bus lúc nạp: ECU1 (Hiwonder, firmware `f8c4682`), ECU2 (nạp lại 22:22), Jetson (`can0` + gateway systemd). ST-Link chuyển từ ECU2 sang ECU3. Thiết kế chỉ có 1 cửa (SW4 = `DoorFL`): `DoorFR`/`DoorRL`/`DoorRR` luôn 0, không phải lỗi.
+
+| # | Kiểm | Giờ | Đọc được | Kết luận |
+|---|---|---|---|---|
+| 0 | Mốc, firmware cũ, trước khi nạp | 22:29:58 | `magic` 0x424F4459; `tick_ms` 501525 (~8,4 phút); `err` 0; `rx_isr` 50126 (~100/s); `tx_busy`, `rx_unknown`, `esr` 0; `lock` LockSource 3 (SNA) | — |
+| 1 | Build sạch | 22:29 | 0 cảnh báo; text 5380, data 4, bss 1724; `g_ecu3` ở `0x20000020` | ĐẠT |
+| 2 | `stlink.sh id` (trước khi nạp) | 22:31:53 | `0x410` (F103), 3,34 V | ĐẠT |
+| 3 | Nạp `stlink.sh flash` | 22:31:53 | "Download verified successfully" | ĐẠT |
+| 4 | Đọc `g_ecu3` 2 lần | 22:31:57 / 22:32:08 | `magic` 0x424F4459; `tick_ms` 3115 → 13622; **`rx_isr` 311 → 1362 (+1051 / 10,5 s = 100,0/s**, bằng bản cũ: 0x080 + 0x100, mỗi khung 50/s, không có lần vào ngắt thừa); `err`, `tx_busy`, `rx_unknown`, `overrun`, `esr` 0; CAN1 TSR `0x1C000303` (TXOK0/1), ESR 0, BTR `0x00050008` | ĐẠT |
+| 5 | `candump` 0x300 / 0x310, 5 s | 22:32:16 | 0x300: 50 khung, chu kỳ TB 100,00 ms (min 99,99, max 100,00). 0x310: 50 khung, TB 100,00 ms (min 99,98, max 100,01) | ĐẠT |
+| 6 | `can0` Jetson | 22:32:16 và 22:35:27 | ERROR-ACTIVE, berr-counter tx 0 rx 0; bus-errors, error-warn, error-pass, bus-off đều 0 | ĐẠT |
+| 7 | Gateway (gói WebSocket) | 22:32 và 22:35:35 | `ECU3_Body` = `ok` (cả `ECU1_VCU`, `ECU2_Pedal`); `BodyLost` 0 | ĐẠT |
+| 8 | SW4 mở / đóng | 22:34:53 / 22:34:55 | 0x300 byte 0 = `01` / `00` (`DoorFL`) | ĐẠT |
+| 9 | SW3 trái / giữa / phải / giữa | 22:34:58 → 22:35:02 | byte 1 = `01` / `00` / `02` / `00` (`TurnLeft` rồi `TurnRight`) | ĐẠT |
+| 10 | SW5 phải (cos) / giữa / trái (pha) / giữa | 22:35:04 → 22:35:09 | byte 2 = `01` / `00` / `02` / `00` (`LowBeam`, `Off`, `HighBeam`, `Off`) | ĐẠT |
+| 11 | Đọc lại `g_ecu3` sau khi kiểm | 22:35:35 | `tick_ms` 221394, `rx_isr` 22129 (~100/s); `err`, `tx_busy`, `rx_unknown`, `esr` 0; CAN1 ESR 0 | ĐẠT |
+
+Log `candump` (Jetson, `/tmp/ecu3_flash_20261208_223221.log`, 22:32:21 → 22:35:27): 0x300 1872 khung, khoảng cách lớn nhất 100,04 ms (chu kỳ TB 99,78 ms vì có thêm khung gửi theo sự kiện khi đổi trạng thái); 0x310 1868 khung, lớn nhất 100,25 ms, nội dung giữ `00 03 0F 03` suốt (Unlocked, LockSource SNA). Không gửi lệnh khoá 0x500.
+
+Ghi thêm cho mục "Việc còn mở" ở trên: `LockSource` giữ 3 (SNA) suốt ~8,4 phút chạy bản cũ trước khi nạp và suốt ~3,7 phút sau khi nạp, **kể cả lúc gạt SW3 và SW5** → trong hai khoảng này không có lần nhận bấm nhầm nào ở PA7. Khoảng đo ngắn hơn kế hoạch 30 phút nên chưa kết luận.
