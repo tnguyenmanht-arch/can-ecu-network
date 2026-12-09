@@ -39,6 +39,8 @@ tests/host/swc_body/test_swc_body.exe
 tests/host/swc_body/test_swc_body_swap*
 tests/host/swc_vcu/test_swc_vcu
 tests/host/swc_vcu/test_swc_vcu.exe
+tests/host/app_meas/test_app_meas
+tests/host/app_meas/test_app_meas.exe
 # Build firmware ECU2 (scripts/f103_build.sh ecu2_pedal)
 ecu2_pedal/build/
 ecu3_body/build/
