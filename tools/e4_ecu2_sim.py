@@ -56,6 +56,8 @@ class PedalSim:
         self.n_pedal_rx = 0    # số khung 0x080 của node khác
         self.accel = 0         # thô, 0,5 %/bit
         self.brake = 1
+        self.gear = GEAR_D     # e7_inject.py đổi sang 7 (SNA) / 5 (ngoài dải) để tiêm lỗi
+        self.dlc = 8           # e7_inject.py đổi sang 4 (khung ngắn hơn DBC)
         self.sending = False
         self.next_tx = 0.0
         self.tx_ok = 0
@@ -78,9 +80,10 @@ class PedalSim:
                 self.ready = (data[0] >> 1) & 1
 
     def _tx(self):
-        data = bytes([self.accel, self.brake, GEAR_D, 0, 0, 0, 0, 0])
+        data = bytes([self.accel, self.brake, self.gear, 0, 0, 0, 0, 0])
         try:
-            self.sock.send(struct.pack(CAN_FMT, ID_PEDAL, 8, data))
+            # struct can_frame luôn 8 byte dữ liệu; can_dlc quyết định số byte thật ra bus
+            self.sock.send(struct.pack(CAN_FMT, ID_PEDAL, self.dlc, data))
             self.tx_ok += 1
         except OSError:
             self.tx_err += 1   # hàng đợi gửi đầy (bus có vấn đề): đếm, không dừng
