@@ -25,6 +25,8 @@ CPU ecu1_vcu {
       /* App: main (khoi tao, StartupHook, cac TASK/ISR) + SWC */
       APP_SRC = "main.c";
       APP_SRC = "swc/SwcVcu.c";
+      /* Do thoi gian test E6 / E8 (09/12/2026): TIM2 1 MHz, chi so nguyen */
+      APP_SRC = "meas/AppMeas.c";
       /* Bang COM/CanIf do comgen sinh tu DBC 1.0, khong sua tay */
       APP_SRC = "gen/Com_Cfg.c";
       APP_SRC = "gen/CanIf_Cfg.c";
@@ -39,12 +41,16 @@ CPU ecu1_vcu {
       CFLAGS  = "-O2";
       CFLAGS  = "-Igen";
       CFLAGS  = "-Iswc";
+      CFLAGS  = "-Imeas";
       CFLAGS  = "-I../bsw/include";
       CFLAGS  = "-I../bsw/com";
       CFLAGS  = "-I../bsw/canif";
       CFLAGS  = "-I../drivers/bxcan";
       CFLAGS  = "-I../drivers/mcu/stm32f407";
       LDFLAGS = "-Map=ecu1_vcu.map";
+      /* E6: Can.c goi CanIf_RxIndication -> linker doi sang __wrap_CanIf_RxIndication (main.c) de ghi
+       * moc thoi gian 0x080 / 0x300, roi goi ham that __real_CanIf_RxIndication. BSW dung chung khong doi. */
+      LDFLAGS = "--wrap=CanIf_RxIndication";
       COMPILER = "arm-none-eabi-gcc";
       ASSEMBLER = "arm-none-eabi-as";
       LINKER = "arm-none-eabi-ld";
