@@ -12,7 +12,7 @@ E5. Mỗi lần một tín hiệu gateway nhận (receiver JETSON_GW trong DBC) 
     Giờ nhận gói do e5_ws_log.py ghi bằng time.time() trên Jetson, cùng đồng hồ với candump.
 
   python tools/b2_analyze.py --selftest
-  python tools/b2_analyze.py tests/bus_logs/<tên>            # đọc <tên>_candump.log, _ws.log, _steps.csv
+  python tools/b2_analyze.py tests/bus_logs/<tên>            # đọc <tên>_candump.log, _ws.log, _steps.csv (hoặc .gz)
 """
 import argparse
 import bisect
@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from busload import load_log  # noqa: E402
+from busload import load_log, read_text  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 ID_PEDAL, ID_SPEED = 0x080, 0x100
@@ -109,8 +109,8 @@ def run_e4(frames, steps_csv):
             hist[int(x // 5)] = hist.get(int(x // 5), 0) + 1
         print("Phân bố (5 ms): " + "  ".join("%d–%d:%d" % (k * 5, k * 5 + 5, hist[k]) for k in sorted(hist)))
     # Đối chiếu giờ gửi trong CSV (time.time() trước send) với giờ echo trên candump
-    if steps_csv and Path(steps_csv).exists():
-        rows = [ln.split(",") for ln in Path(steps_csv).read_text().splitlines()[1:] if ln.strip()]
+    if steps_csv and (Path(steps_csv).exists() or Path(steps_csv + ".gz").exists()):
+        rows = [ln.split(",") for ln in read_text(steps_csv).splitlines()[1:] if ln.strip()]
         sends = [float(r[1]) for r in rows]
         tstep = [s[0] for s in steps]
         dly = []
@@ -163,7 +163,7 @@ def run_e5(frames, ws_path):
 
     # gói WebSocket
     pkts = []
-    for ln in Path(ws_path).read_text(encoding="utf-8").splitlines():
+    for ln in read_text(ws_path).splitlines():
         if not ln.strip():
             continue
         t, txt = ln.split(" ", 1)
@@ -301,7 +301,7 @@ def main():
     run_e4(frames, a.base + "_steps.csv")
     print()
     ws = a.base + "_ws.log"
-    if Path(ws).exists():
+    if Path(ws).exists() or Path(ws + ".gz").exists():
         run_e5(frames, ws)
 
 

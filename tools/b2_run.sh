@@ -20,7 +20,7 @@ python3 -u "$T/e4_ecu2_sim.py" --out "$D/${TAG}_steps.csv" "$@"
 RC=$?
 
 sleep 1
-kill -INT "$WPID" 2>/dev/null
+kill -TERM "$WPID" 2>/dev/null   # tiến trình nền của bash không tương tác bỏ qua SIGINT -> dùng TERM
 kill "$CPID" 2>/dev/null
 wait 2>/dev/null
 echo "e4_ecu2_sim rc=$RC"

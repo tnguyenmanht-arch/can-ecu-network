@@ -130,9 +130,21 @@ def parse_line(line):
     return float(t), can_id, ext, data, rtr, err
 
 
+def read_text(path):
+    """Đọc file văn bản, nhận cả bản nén .gz (log dài trong tests/bus_logs được nén trước khi commit)."""
+    path = Path(path)
+    if not path.exists() and Path(str(path) + ".gz").exists():
+        path = Path(str(path) + ".gz")
+    if path.suffix == ".gz":
+        import gzip
+        with gzip.open(path, "rt", encoding="utf-8", errors="replace") as f:
+            return f.read()
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
 def load_log(path):
     frames, bad, errs = [], 0, 0
-    for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+    for line in read_text(path).splitlines():
         if not line.strip():
             continue
         p = parse_line(line)
