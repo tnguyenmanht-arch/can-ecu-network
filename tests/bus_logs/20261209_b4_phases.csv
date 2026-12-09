@@ -1,0 +1,19 @@
+phase,name,t_start,accel_raw,brake,gear,dlc,seconds,expect
+0,hop_le_ga0,1796810479.554295,0,0,3,8,1.0,nap lai ga
+1,hop_le_ga30,1796810480.554983,60,0,3,8,5.0,tang toc
+2,dlc4,1796810485.555516,60,0,3,4,5.0,CanIf bo (rxDlcError), PedalLost 1, xe troi
+3,hop_le_ga30_chua_ve0,1796810490.556132,60,0,3,8,3.0,PedalLost 0, ga KHONG tac dung (chua ve 0)
+4,hop_le_ga0,1796810493.556690,0,0,3,8,1.0,nap lai ga
+5,hop_le_ga30,1796810494.557394,60,0,3,8,4.0,tang toc lai
+6,ga_sna_255,1796810498.557770,255,0,3,8,4.0,ga = 0, xe troi, PedalLost 0, gateway "SNA"
+7,hop_le_ga30_chua_ve0,1796810502.558504,60,0,3,8,3.0,ga KHONG tac dung
+8,hop_le_ga0,1796810505.559044,0,0,3,8,1.0,nap lai ga
+9,hop_le_ga30,1796810506.559291,60,0,3,8,4.0,tang toc lai
+10,ga_ngoai_dai_220,1796810510.559943,220,0,3,8,4.0,ga = 0, xe troi
+11,hop_le_ga30_chua_ve0,1796810514.560722,60,0,3,8,3.0,ga KHONG tac dung
+12,hop_le_ga0,1796810517.561301,0,0,3,8,1.0,nap lai ga
+13,hop_le_ga30,1796810518.562044,60,0,3,8,4.0,tang toc lai
+14,so_sna_7,1796810522.562360,60,0,7,8,4.0,GearActual giu D, ga van tac dung, gateway Gear "SNA"
+15,hop_le_ga30,1796810526.563057,60,0,3,8,2.0,
+16,so_ngoai_dai_5,1796810528.563568,60,0,5,8,4.0,GearActual giu D
+17,hop_le_ga30,1796810532.563847,60,0,3,8,2.0,
