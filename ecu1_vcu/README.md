@@ -7,8 +7,8 @@ Nạp (CHỈ khi Thắng đã xác nhận): `scripts/stlink.sh flash ecu1_vcu/ec
 ## Biến gỡ lỗi `g_ecu1` (đọc HOTPLUG)
 
 Địa chỉ đổi theo bản build, luôn lấy lại trong `ecu1_vcu.map` (`grep g_ecu1 ecu1_vcu/ecu1_vcu.map`):
-- tới `f8c4682` (đang chạy trên board 08/12): **0x20001600**, 0x4C byte;
-- bản có đo thời gian E6 / E8 (09/12, chưa nạp): **0x200016D0**, 0x110 byte.
+- tới `f8c4682` (chạy trên board 08/12 → 09/12 16:06): **0x20001600**, 0x4C byte;
+- bản có đo thời gian E6 / E8 (`00cf06b`, **đang chạy trên board từ 09/12 16:06**): **0x200016D0**, 0x110 byte.
 
 | Offset | Trường | Offset | Trường |
 |---|---|---|---|
@@ -197,6 +197,29 @@ Nạp 21:58:15 (18868 B, verified). Đọc 21:58:19 và 21:58:29 (10,31 s): loop
 | 22:04:50 | ga 35,5 % | D | 37,17 km/h, 2973 rpm |
 
 `g_ecu1` 22:03:47 (đang giữ ga 100 %, D): READY 1, gearActual D, speed 0, rpm 0, ESR 0, txBusy 0, rxFrames = isrEmpty = 19925. Ghi chú: ECU2 thỉnh thoảng gửi `Gear` = 7 (SNA) lúc cần số đang chuyển vị trí (22:02:42–43, 22:02:58); ECU1 giữ số, đúng V-02.
+
+### 09/12/2026 — nạp lần 5: bản đo E6 / E8 (`00cf06b`, TIM2 1 MHz) — ĐẠT
+
+Thắng đổi lịch và xác nhận nạp trước buổi 1, để mọi test trên bus (E2–E9) đo trên cùng firmware. Nguồn F407 từ cổng USB-A của Jetson, ST-Link 3 dây ở H1. Build lại từ HEAD `f4e5b49` (mã ECU1, BSW, driver, `gen/` không đổi từ `00cf06b`): 0 cảnh báo, `g_ecu1` ở **0x200016D0**, 0x110 byte. Device ID 0x413, 3,34 V. Nạp 16:06:14, 19344 B tại 0x08000000, "Download verified successfully".
+
+Đọc bằng `python tools/ecu1_snap.py --interval 10` lúc 16:06:19 và 16:06:30 (đồng hồ máy tính 10,2 s):
+
+| | 16:06:19 | 16:06:30 | Hiệu |
+|---|---|---|---|
+| magic / err | OK / 0 | OK / 0 | |
+| loops | 407 | 1431 | +1024 (100/s) |
+| heartbeat | 8 | 28 | +20 (2/s) |
+| rxFrames / isrEmpty | 243 / 243 | 862 / 862 | +619 (60,4 khung/s; vào thừa, hạn chế đã biết) |
+| isr | 486 | 1724 | +1238 (120,9/s) |
+| ESR / txBusy / rxUnknownId | 0 / 0 / 0 | 0 / 0 / 0 | |
+| **tim2Us** | 4 070 139 | 14 310 139 | **+10 240 000 µs** = Δloops × 10 ms → TIM2 đúng 1 MHz |
+| Task_10ms lâu nhất / TB | 72 µs / 69,1 µs | 72 µs / 69,1 µs | |
+| CanRxIsr lâu nhất / TB | 3 µs / 1,5 µs | 3 µs / 1,5 µs | |
+| E6: số lần bật cờ mất Pedal / Body | 0 / 0 | 0 / 0 | chưa có mẫu (chưa tiêm lỗi) |
+
+Tải CPU (Task_10ms + CanRxIsr) giữa hai lần đọc = 72 666 / 10 240 000 µs = **0,71 %**. Trạng thái lúc đọc: khoá điện ON, READY 0, ECU2 gửi ga thô 78 (39 %) ở D, tốc độ 0, đúng vì chưa READY.
+
+**ĐẠT** tiêu chí sau nạp (magic, err = 0, loops ~100/s, ESR = 0, tim2Us tăng 1 000 000/s, không HardFault). Từ đây board chạy `00cf06b`. Đây chưa phải số đo E8 chính thức (đo ở buổi 3, khi đang lái): tải 0,71 % lúc đứng yên đã khá gần tiêu chí < 1 %.
 
 ## Việc còn dở
 
