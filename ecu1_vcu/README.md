@@ -4,7 +4,11 @@
 
 Nạp (CHỈ khi Thắng đã xác nhận): `scripts/stlink.sh flash ecu1_vcu/ecu1_vcu_exe`. `STM32_Programmer_CLI` không nhận file thiếu đuôi nên script tự chép sang thư mục tạm với đuôi `.elf` rồi nạp bản chép.
 
-## Biến gỡ lỗi `g_ecu1` (0x20001600, 0x4C byte, đọc HOTPLUG)
+## Biến gỡ lỗi `g_ecu1` (đọc HOTPLUG)
+
+Địa chỉ đổi theo bản build, luôn lấy lại trong `ecu1_vcu.map` (`grep g_ecu1 ecu1_vcu/ecu1_vcu.map`):
+- tới `f8c4682` (đang chạy trên board 08/12): **0x20001600**, 0x4C byte;
+- bản có đo thời gian E6 / E8 (09/12, chưa nạp): **0x200016D0**, 0x110 byte.
 
 | Offset | Trường | Offset | Trường |
 |---|---|---|---|
@@ -19,8 +23,23 @@ Nạp (CHỈ khi Thắng đã xác nhận): `scripts/stlink.sh flash ecu1_vcu/ec
 | +20 | vehicleSpeed (raw) | +44 | rxFrames (số khung `Can_IsrRx` đọc được, từ bản sau `40854bb`) |
 | | | +48 | isrEmpty (số lần vào ISR mà FIFO rỗng) |
 
+Phần đo thời gian (bản 09/12, đơn vị µs, TIM2 chạy tự do 1 MHz; module `meas/AppMeas.c`, test `tests/host/app_meas`):
+
+| Offset | Trường | Dùng cho |
+|---|---|---|
+| +4C | tim2Us: TIM2->CNT cuối Task_10ms (tăng ~10000 mỗi lượt `loops` nếu TIM2 đúng 1 MHz) | kiểm thước đo |
+| +50 / +54 / +58 | task10MaxUs / task10SumUs / task10Count | E8 |
+| +5C / +60 / +64 | isrMaxUs / isrSumUs / isrCount (CanRxIsr) | E8 |
+| +68 / +6C | pedalLostCount / bodyLostCount: số lần cờ lên 0 → 1 đã ghi | E6 |
+| +70 … +BC | pedalLostUs[20]: khung 0x080 cuối → PedalLost = 1 (mẫu k ở ô k % 20) | E6 |
+| +C0 … +10C | bodyLostUs[20]: khung 0x300 cuối → BodyLost = 1 | E6 |
+
+Tải CPU (E8) = Δ(task10SumUs + isrSumUs) / Δ(tim2Us) giữa hai lần đọc. Mốc "khung cuối" ghi trong hàm bọc
+`__wrap_CanIf_RxIndication` (linker `--wrap`, chỉ build ECU1), BSW dùng chung không đổi.
+
 ```bash
-scripts/stlink.sh read 0x20001600 0x4C
+scripts/stlink.sh read 0x20001600 0x4C     # bản f8c4682
+scripts/stlink.sh read 0x200016D0 0x110    # bản đo E6 / E8 (09/12)
 ```
 
 ## Kết quả

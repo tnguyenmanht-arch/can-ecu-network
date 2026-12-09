@@ -17,6 +17,14 @@
  * Target Trampoline dùng CMSIS cũ: BSRRL = đặt lên 1, BSRRH = xoá về 0.
  *
  * Đọc trạng thái bằng ST-Link HOTPLUG: struct g_ecu1 (địa chỉ lấy trong ecu1_vcu.map).
+ *
+ * Đo thời gian cho test E6 / E8 (09/12/2026, docs/ket-qua-kiem-thu.md, module meas/AppMeas):
+ *   TIM2 chạy tự do 1 MHz, 32 bit (84 MHz / 84), không bật ngắt. Dùng TIM2 thay DWT vì DWT nằm
+ *   ở vùng PPB, đọc từ task/ISR2 không đặc quyền sẽ BusFault (như NVIC->ICPR ngày 08/12).
+ *   TIM2 không dùng ở đâu khác: OS dùng SysTick, OIL chỉ có nguồn ngắt CAN1_RX0.
+ *   - E6: hàm bọc __wrap_CanIf_RxIndication (linker --wrap, chỉ build ECU1; BSW dùng chung không đổi)
+ *     ghi mốc khi nhận 0x080 / 0x300; Task_10ms ghi mẫu lúc PedalLost / BodyLost lên 0 -> 1.
+ *   - E8: thời gian chạy lâu nhất / cộng dồn của Task_10ms và CanRxIsr.
  */
 #include "tpl_os.h"
 #include "stm32f4xx.h"
@@ -25,6 +33,7 @@
 #include "Com.h"
 #include "Rte_ECU1_VCU.h"
 #include "SwcVcu.h"
+#include "AppMeas.h"
 
 #define PIN_IGN       (3U)     /* PD3 */
 #define PIN_K1        (1U)     /* PE1 */
@@ -34,6 +43,15 @@
 
 #define CAN_BTR_F407_500K  (0x001A0005U)  /* APB1 42 MHz: chia 6, 1 + 11 + 2 tq -> 500 kbit/s, mẫu 85,7 % */
 #define ECU1_MAGIC         (0x31554356UL) /* "VCU1" */
+
+/* TIM2: clock timer APB1 = 2 × 42 MHz = 84 MHz (APB1 chia 4 nên timer nhân 2) -> chia 84 = 1 MHz */
+#define TIM2_PSC_1MHZ      (84U - 1U)
+#define MEAS_NOW_US()      (TIM2->CNT)
+
+/* Khung đo E6 và độ dài tối thiểu CanIf chấp nhận (DBC: cả hai DLC 8; CanIf bỏ khung ngắn hơn) */
+#define MEAS_ID_PEDAL      (0x080U)
+#define MEAS_ID_BODY       (0x300U)
+#define MEAS_MIN_DLC       (8U)
 
 /* Bit lỗi khởi động trong g_ecu1.err */
 #define ERR_CAN_INIT    (1UL << 0)
@@ -61,9 +79,33 @@ typedef struct
     uint32_t esr;         /* +0x40  CAN1->ESR: REC [31:24], TEC [23:16], LEC [6:4], BOFF bit 2 */
     uint32_t rxFrames;    /* +0x44  số khung Can_IsrRx đọc được (so với isr: bằng nhau = không vào thừa) */
     uint32_t isrEmpty;    /* +0x48  số lần vào CanRxIsr mà FIFO rỗng (vào thừa) */
-} Ecu1DebugType;
+    /* ---- Đo thời gian E6 / E8 (µs, TIM2 1 MHz) ---- */
+    uint32_t tim2Us;          /* +0x4C  TIM2->CNT cuối Task_10ms: tăng ~10000 mỗi lượt = TIM2 đúng 1 MHz */
+    uint32_t task10MaxUs;     /* +0x50  Task_10ms: lâu nhất (gồm cả lúc bị ISR cắt ngang) */
+    uint32_t task10SumUs;     /* +0x54  Task_10ms: cộng dồn -> tải CPU = Δsum / Δthời gian */
+    uint32_t task10Count;     /* +0x58  Task_10ms: số lần đã đo */
+    uint32_t isrMaxUs;        /* +0x5C  CanRxIsr: lâu nhất */
+    uint32_t isrSumUs;        /* +0x60  CanRxIsr: cộng dồn */
+    uint32_t isrCount;        /* +0x64  CanRxIsr: số lần đã đo */
+    uint32_t pedalLostCount;  /* +0x68  số lần PedalLost lên 0 -> 1 đã ghi (mẫu k ở ô k % 20) */
+    uint32_t bodyLostCount;   /* +0x6C  số lần BodyLost lên 0 -> 1 đã ghi */
+    uint32_t pedalLostUs[APP_MEAS_LOSS_SAMPLES]; /* +0x70  khung 0x080 cuối -> cờ PedalLost (µs) */
+    uint32_t bodyLostUs[APP_MEAS_LOSS_SAMPLES];  /* +0xC0  khung 0x300 cuối -> cờ BodyLost (µs) */
+} Ecu1DebugType;                                 /* 0x110 byte */
 
 volatile Ecu1DebugType g_ecu1;
+
+/* Trạng thái đo (AppMeas). ISR chỉ ghi lastRxUs / rxSeen của s_lossPedal, s_lossBody và s_runIsr;
+ * Task_10ms ghi phần còn lại. Mỗi biến 32 bit đọc/ghi trong 1 lệnh nên không cần khoá ngắt. */
+static AppMeas_LossType s_lossPedal;
+static AppMeas_LossType s_lossBody;
+static AppMeas_RunType  s_runTask10;
+static AppMeas_RunType  s_runIsr;
+
+/* Hàm thật trong bsw/canif/CanIf.c. Linker (--wrap=CanIf_RxIndication, ecu1_vcu.oil) đổi lời gọi
+ * của Can.c sang __wrap_CanIf_RxIndication bên dưới; hàm bọc gọi lại hàm thật bằng tên __real_. */
+void __real_CanIf_RxIndication(uint16_t canId, const uint8_t *data, uint8_t dlc);
+void __wrap_CanIf_RxIndication(uint16_t canId, const uint8_t *data, uint8_t dlc);
 
 DeclareTask(Task_10ms);
 DeclareTask(Task_Heartbeat);
@@ -93,6 +135,20 @@ FUNC(int, OS_APPL_CODE) main(void)
 
     /* 4. Cho phép đọc RAM qua SWD HOTPLUG khi Idle ngủ bằng wfe */
     DBGMCU->CR |= DBGMCU_CR_DBG_SLEEP;
+
+    /* 4b. TIM2 đếm tự do 1 MHz, 32 bit, không ngắt (đo E6 / E8). Ghi PSC rồi tạo sự kiện cập nhật (UG)
+     *     để PSC có hiệu lực ngay, sau đó mới chạy. Làm ở đây vì main còn chạy đặc quyền. */
+    RCC->APB1ENR |= RCC_APB1ENR_TIM2EN;
+    TIM2->CR1 = 0U;
+    TIM2->PSC = TIM2_PSC_1MHZ;
+    TIM2->ARR = 0xFFFFFFFFU;
+    TIM2->CNT = 0U;
+    TIM2->EGR = TIM_EGR_UG;
+    TIM2->CR1 = TIM_CR1_CEN;
+    AppMeas_LossInit(&s_lossPedal);
+    AppMeas_LossInit(&s_lossBody);
+    AppMeas_RunInit(&s_runTask10);
+    AppMeas_RunInit(&s_runIsr);
 
     /* 5. Ngăn xếp CAN theo thứ tự thiết kế. Ngắt nhận bật ở StartupHook. */
     if (Can_Init(CAN_BTR_F407_500K) != E_OK) { g_ecu1.err |= ERR_CAN_INIT; }
@@ -127,6 +183,9 @@ TASK(Task_10ms)
     CanIf_StatsType st;
     int32_t d;
     Std_ReturnType r;
+    uint32_t i;
+    uint32_t tStart = MEAS_NOW_US();                /* E8: mốc đầu task */
+    uint32_t tNow;
 
     /* ① Đọc PD3, K1 (thô; SwcVcu chống dội 5 lần đọc) */
     in.pinsLow = 0U;
@@ -147,6 +206,11 @@ TASK(Task_10ms)
 
     /* ③ khoá điện / READY  ④ số -> tốc độ -> vòng quay -> pin  ⑤ cảnh báo cửa (Bảng A) */
     SwcVcu_Step(&in, &out);
+
+    /* E6: cờ mất vừa lên 0 -> 1 thì ghi mẫu = bây giờ − khung cuối của node đó */
+    tNow = MEAS_NOW_US();
+    AppMeas_LossOnFlag(&s_lossPedal, out.pedalLost, tNow);
+    AppMeas_LossOnFlag(&s_lossBody,  out.bodyLost,  tNow);
 
     /* ⑤ Ra chân: buzzer PA8, LED PE2 */
     if (out.buzzer != 0U)  { GPIOA->BSRRL = (1U << PIN_BUZZER); }   else { GPIOA->BSRRH = (1U << PIN_BUZZER); }
@@ -188,6 +252,26 @@ TASK(Task_10ms)
     g_ecu1.esr         = CAN1->ESR;
     g_ecu1.loops++;
 
+    /* E6: chép mẫu ra g_ecu1 chỉ khi có mẫu mới (đỡ tốn thời gian task) */
+    if (g_ecu1.pedalLostCount != s_lossPedal.count)
+    {
+        for (i = 0U; i < APP_MEAS_LOSS_SAMPLES; i++) { g_ecu1.pedalLostUs[i] = s_lossPedal.samplesUs[i]; }
+        g_ecu1.pedalLostCount = s_lossPedal.count;
+    }
+    if (g_ecu1.bodyLostCount != s_lossBody.count)
+    {
+        for (i = 0U; i < APP_MEAS_LOSS_SAMPLES; i++) { g_ecu1.bodyLostUs[i] = s_lossBody.samplesUs[i]; }
+        g_ecu1.bodyLostCount = s_lossBody.count;
+    }
+
+    /* E8: g_ecu1 hiện số đo tới lượt TRƯỚC; lượt này kết thúc ngay sau dòng cuối */
+    g_ecu1.task10MaxUs = s_runTask10.maxUs;
+    g_ecu1.task10SumUs = s_runTask10.sumUs;
+    g_ecu1.task10Count = s_runTask10.count;
+    tNow = MEAS_NOW_US();
+    g_ecu1.tim2Us = tNow;
+    AppMeas_RunEnd(&s_runTask10, tStart, tNow);
+
     TerminateTask();
 }
 
@@ -222,10 +306,29 @@ TASK(Task_Heartbeat)
  * KHÔNG float (ISR không lưu ngữ cảnh FPU), không bóc tách tín hiệu. */
 ISR(CanRxIsr)
 {
+    uint32_t tStart = MEAS_NOW_US();                /* E8: mốc đầu ISR */
     uint8_t n = Can_IsrRx();
     g_ecu1.isr++;
     g_ecu1.rxFrames += n;
     if (n == 0U) { g_ecu1.isrEmpty++; }
+    AppMeas_RunEnd(&s_runIsr, tStart, MEAS_NOW_US());
+    g_ecu1.isrMaxUs = s_runIsr.maxUs;
+    g_ecu1.isrSumUs = s_runIsr.sumUs;
+    g_ecu1.isrCount = s_runIsr.count;
+}
+
+/* Hàm bọc CanIf_RxIndication (E6). Can_IsrRx gọi hàm này cho MỖI khung, trong ISR.
+ * Ghi mốc cho 0x080 / 0x300 đủ 8 byte (khung ngắn hơn bị CanIf bỏ, COM không nhận -> không tính),
+ * rồi chuyển nguyên khung cho CanIf thật. Không float. */
+void __wrap_CanIf_RxIndication(uint16_t canId, const uint8_t *data, uint8_t dlc)
+{
+    if (dlc >= MEAS_MIN_DLC)
+    {
+        if (canId == MEAS_ID_PEDAL)     { AppMeas_LossOnRx(&s_lossPedal, MEAS_NOW_US()); }
+        else if (canId == MEAS_ID_BODY) { AppMeas_LossOnRx(&s_lossBody,  MEAS_NOW_US()); }
+        else                            { /* ID khác: CanIf tự xử lý */ }
+    }
+    __real_CanIf_RxIndication(canId, data, dlc);
 }
 
 #define APP_ISR_CanRxIsr_STOP_SEC_CODE
