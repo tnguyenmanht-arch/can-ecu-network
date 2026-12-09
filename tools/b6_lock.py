@@ -89,7 +89,8 @@ async def main(url, ws_path, send_path, mode="AB"):
             r = Run(ws, wsf, sw)
             rd = asyncio.create_task(r.reader())
             await asyncio.sleep(1.5)
-            if r.speed is None or r.speed != 0.0:
+            # pha A cần đứng yên; chỉ pha B: < 10 km/h là đủ (lệnh mở B0 không bị Rejected, B-07 vượt 15 km/h hợp lệ)
+            if r.speed is None or r.speed > (10.0 if mode == "B" else 0.0):
                 print("# DỪNG: xe không đứng yên (VehicleSpeed = %s), không gửi gì" % r.speed, flush=True)
                 rd.cancel()
                 return 2
