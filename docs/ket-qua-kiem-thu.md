@@ -16,7 +16,7 @@ Trạng thái: **Đạt** = đã chạy đúng cách làm (hoặc cách làm Th�
 | Chạy một phần | 0 | — |
 | Chưa chạy | 0 | — |
 
-Hạng Lõi (5 test cho chương đánh giá): **cả 5 đạt**: E1, E3, E4, E7; E6 đạt kèm ghi chú (1 mẫu Pedal 110,013 ms vượt 13 µs, trong cận thật 110,102 ms). Mọi test còn lại đều cần board (lịch ở mục 4).
+Hạng Lõi (5 test cho chương đánh giá): **cả 5 đạt**: E1, E3, E4, E7; E6 đạt kèm ghi chú (1 mẫu Pedal 110,013 ms vượt 13 µs, trong cận thật 110,102 ms).
 
 Ba phép đo bổ sung (mục 3): M-01 đạt (buổi 1, 09/12); M-02 đạt (buổi 3, 09/12); M-03 chưa chạy.
 
@@ -100,7 +100,7 @@ Mã P, B, G: `docs/bang-chuc-nang-3.0.md`. Mã V: `docs/ecu1-vcu-spec.md`. "Bus"
 |---|---|---|---|---|---|---|
 | M-01 | Tải bus thật | E3 | So với 3,6 % (theo chu kỳ) và 5,7 % (xấu nhất) tính ở GĐ 3 từ DBC 1.0 | 09/12 buổi 1: để yên **3,326 %**, lái + gạt **3,253 %** (cửa sổ 1 s max 3,315 %); 132 khung/s; chi tiết ở E3 | Đạt | — |
 | M-02 | Thời gian chạy `Task_10ms` (TIM2 1 MHz) | E8 | Lâu nhất, trung bình; tải CPU | Buổi 3, 09/12: lâu nhất 102 µs (từ lúc khởi động), TB ~69 µs, tải 0,700–0,708 % theo cửa sổ 60 s (chi tiết ở E8) | Đạt | — |
-| M-03 | Trễ đầu-cuối ECU2 → app | E4, E5, Q9 ĐACN | Từ khung 0x080 trên bus tới lúc app nhận gói chứa giá trị mới | Chưa có. App có `PerfLog` (giờ nhận từng gói), gateway có `seq` và `t_gw_ms` trong gói | Chưa chạy | Buổi 7 (tuỳ chọn) |
+| M-03 | Trễ đầu-cuối ECU2 → app | E4, E5, Q9 ĐACN | Từ khung 0x080 trên bus tới lúc app nhận gói chứa giá trị mới | **Chuyển sang ĐACN A6 (Q4, Q9)** (Thắng quyết 09/12): đo bằng `PerfLog` của app + `analyze_perf --measure-offset` (hiệu chỉnh lệch đồng hồ điện thoại ↔ Jetson); kết quả dùng chung cho hai đồ án. Phần bus → Jetson đã có ở E5 | Chuyển sang ĐACN | — |
 
 ## 4. Lịch các buổi trên board
 
@@ -115,7 +115,7 @@ Thứ tự theo ưu tiên test Lõi (Thắng duyệt 09/12): **E3 → E4 + E5 �
 | 4 | E7 | `tools/e7_inject.py` trên Jetson, **gửi khung 0x080** thay ECU2, mỗi pha 10 s: hợp lệ → DLC 4 → ga SNA (0xFF) → ga ngoài dải (201…254) → số ngoài dải (4…6) và SNA (7) → hợp lệ. Ghi candump + `g_ecu1` mỗi pha + gói WebSocket (cho G-02, G-03) | Tắt nguồn ECU2. Khoá điện ON, READY, D. Nhìn app: ô ga / ô ECU2 báo không có dữ liệu, app không treo. Một lần tháo +5 V ECU3 để ghi gói `null` (G-02) | 20 phút | Không | **Jetson gửi 0x080** **Làm 09/12 17:01 và 17:03, 18/18 pha đạt cả 2 lần; app không treo. ECU2 bật lại 17:07, bus đủ 6 ID.** |
 | 5 | E2 | `tools/period_check.py` (dùng lại log buổi 1): min / TB / max chu kỳ 6 khung định kỳ, đánh dấu lệch > 10 %; khoảng cách nhỏ nhất giữa hai khung 0x300. Script ghi gói WebSocket để so từng tín hiệu với candump | Chạy TH1–TH3 một lượt theo Sổ tay (khoá điện, READY, ga, phanh, số, cửa, xi-nhan, đèn); xoay nhanh P → R vài lần (P-04); khi cửa mở đọc bit `ledWarn` bằng `tools/ecu1_snap.py` (LED PE2 chưa lắp) | 20 phút | Không | Không **Làm 09/12 17:10–17:17, chỉ nghe.** Chu kỳ, G-01, V-06/V-07 (thời gian), P-04 xoay nhanh: đạt. Thắng xác nhận phần nhìn / nghe và SNA (xoay nhầm chiều) → **E2 Đạt** |
 | 6 | E9 | Client WebSocket gửi lock/unlock 50 lần (giống Q9d), ghi giờ gửi; candump 0x500 / 0x310 → vòng lệnh. Gửi lệnh thô xin ID 0x080 với dữ liệu dễ nhận (`DE AD BE EF…`) → candump không có khung đó, log gateway báo "CHẶN". Bảng B từng dòng theo TH4 | Lái > 15 km/h rồi bấm mở trên app (phải Rejected); < 15 km/h mở được; nhìn LED xanh ECU3 | 20 phút | Không | **Gửi lệnh khoá 0x500** **Làm 09/12: pha A 17:26, pha B 17:32 → E9 Đạt** |
-| 7 (tuỳ chọn) | M-03 | Ghép 3 log: candump (giờ khung 0x080), gói gateway (`seq`, `t_gw_ms`), `PerfLog` của app (giờ nhận theo `seq`); hiệu chỉnh lệch đồng hồ điện thoại ↔ Jetson | Mở app (bản có log), vặn ga ~5 phút, lấy log bằng `adb pull` | 15 phút | Không | Không |
+| 7 (tuỳ chọn) | M-03 | Ghép 3 log: candump (giờ khung 0x080), gói gateway (`seq`, `t_gw_ms`), `PerfLog` của app (giờ nhận theo `seq`); hiệu chỉnh lệch đồng hồ điện thoại ↔ Jetson | Mở app (bản có log), vặn ga ~5 phút, lấy log bằng `adb pull` | 15 phút | Không | Không **Không làm trong ĐAKS: chuyển sang ĐACN A6 (Thắng quyết 09/12)** |
 
 Tổng phần có mặt: ~2 giờ 15 phút cho buổi 1–6, không còn lần nạp nào (lần nạp duy nhất là ECU1 ở buổi 0, đã xong 09/12). Buổi 2 và 4 cùng cách đấu (ECU2 tắt, Jetson gửi 0x080): nếu làm cùng ngày thì đổi lại thứ tự buổi 3 ↔ 4 bớt được một lần tháo/cắm ECU2; Thắng chọn.
 
@@ -129,7 +129,16 @@ Tổng phần có mặt: ~2 giờ 15 phút cho buổi 1–6, không còn lần n
 4. **E5 — nhóm chu kỳ.** Gateway gửi gói định kỳ mỗi 50 ms, chỉ gửi ngay khi tín hiệu trong `ALERT_SIGNALS` hoặc trạng thái ECU đổi. Tín hiệu chu kỳ (ga, tốc độ) vì vậy trễ 0…50 ms + xử lý; tiêu chí p95 ≤ 100 ms còn dư. Danh sách `ALERT_SIGNALS` (gateway.py): `DoorFL`, `DoorFR`, `DoorRL`, `DoorRR`, `TurnLeft`, `TurnRight`, `Headlight`, `LowBattWarn`, `LockState`, `LockCmdResult`, `LockCmdCounterEcho`, `IgnitionOn`, `ReadyState`, `PedalLost`, `BodyLost`, `DoorWarnLevel`.
 5. **E4, E7 — Jetson gửi 0x080.** Script test gửi khung thay ECU2 khi ECU2 tắt. Không đổi `gateway.py` (gateway vẫn chỉ gửi 0x500–0x5FF). Cần Thắng đồng ý vì khung này điều khiển mô hình xe của ECU1.
 6. **LED PE2 chưa lắp** (CLAUDE.md, 09/12). V-06, V-07 kiểm bằng bit `ledWarn` (bit 17 của `g_ecu1.status`, `tools/ecu1_snap.py` in sẵn) thay mắt nhìn; ghi rõ cách kiểm này trong báo cáo. Kiểm ở buổi 5.
-7. **Tiếp xúc nguồn ECU2 ở J13 lỏng** (09/12 16:39: cắm 1 lần mà ECU1 ghi 2 lần mất/có Pedal). Buổi 3 cắm/rút J13 20 lần: trước buổi, lúc tắt nguồn, kiểm hoặc thay đầu dupont +5 V; trong buổi, nếu `pedalLostCount` tăng hơn 1 sau một lần rút thì ghi lại, không tính là mẫu chủ động. **Buổi 3 (sau khi Thắng kiểm J13): vẫn chập 2/13 lần cắm lại ECU2** (0x080 ngừng thêm 123 ms, 170 ms ngay sau lúc có điện lại; 16:43:26 có 2 khung ga `FF` cách 53 ms = ECU2 khởi động lại 2 lần mà khoảng ngừng < 100 ms). ECU3 chập 1/20 (0x300 ngừng 547 ms). Nên thay dây +5 V J13 của ECU2 (đầu dupont mới hoặc hàn/bắt vít) trước 5 lần rút còn lại.
+7. **Tiếp xúc nguồn ECU2 ở J13 lỏng** (09/12 16:39: cắm 1 lần mà ECU1 ghi 2 lần mất/có Pedal). Buổi 3 cắm/rút J13 20 lần: trước buổi, lúc tắt nguồn, kiểm hoặc thay đầu dupont +5 V; trong buổi, nếu `pedalLostCount` tăng hơn 1 sau một lần rút thì ghi lại, không tính là mẫu chủ động. **Buổi 3 (sau khi Thắng kiểm J13): vẫn chập 2/13 lần cắm lại ECU2** (0x080 ngừng thêm 123 ms, 170 ms ngay sau lúc có điện lại; 16:43:26 có 2 khung ga `FF` cách 53 ms = ECU2 khởi động lại 2 lần mà khoảng ngừng < 100 ms). ECU3 chập 1/20 (0x300 ngừng 547 ms). Nên thay dây +5 V J13 của ECU2 (đầu dupont mới hoặc hàn/bắt vít) trước 5 lần rút còn lại. **Thắng quyết 09/12: không thay J13**, rút tay tiếp và tách mẫu chập (xem 5.8).
    Ghi nhận thêm (không phải lỗi): mỗi lần ECU2 khởi động, khung 0x080 đầu tiên có ga `FF` (SNA, chưa có số ADC), 16 lần / 16 lần khởi động; ECU1 coi là ga không hợp lệ và chờ ga về 0 (V-08), đúng thiết kế. Candump buổi 3 có 1 khung lỗi (16:44:43,99, lỗi nhồi bit, `20000088#…04…`) đúng lúc tháo +5 V ECU2: node mất điện giữa khung; berr-counter Jetson vẫn 0.
 8. **Hạn chế phương pháp E6** (Thắng duyệt 09/12, ghi vào báo cáo): ngắt nguồn bằng tay ở J13, cắm lại có chập; nhận diện qua khoảng im lặng trên candump và tách riêng. Cụ thể: mỗi lần ECU1 bật cờ mất, đối chiếu khoảng ngừng gửi của node đó trên candump Jetson (`tools/e6_watch.py` + candump cùng buổi). Rút chủ động = khoảng ngừng bắt đầu khi node đã chạy ổn định ≥ 1,4 s (ngừng 0,99–8,2 s); chập = khoảng ngừng bắt đầu < 1 s sau lúc node có điện lại (123–547 ms ở buổi 3 và 3b) → ghi là **mẫu phụ**, không tính vào 20 lần chủ động. Khoảng chập ngắn hơn timeout (ví dụ 2 khung ga `FF` cách 53 ms lúc 16:43:26) không làm ECU1 bật cờ nên không sinh mẫu. Thời điểm rút / cắm không được ghi tự động, chỉ suy ra từ candump.
-9. **Nhánh nháp `tmp/e1-them-message`** (`dcb45f4`) chỉ ở máy, có DBC thêm 0x120. Không merge, không nạp bản build từ nhánh này. Xoá nhánh khi Thắng đã xem.
+9. **Nhánh nháp `tmp/e1-them-message`** (`dcb45f4`) chỉ ở máy, có DBC thêm 0x120. Không merge, không nạp bản build từ nhánh này. Xoá nhánh khi Thắng đã xem. **Đã xoá 09/12** (Thắng đã xem kết quả E1; kết quả ghi ở dòng E1, mục 2).
+
+## 6. Phát hiện chuyển sang ĐACN
+
+Hai điểm dưới đây thấy trong lúc kiểm thử 09/12, thuộc gateway / app (repo `can-hmi-android`), không ảnh hưởng kết quả 19 test. Thắng quyết 09/12 chuyển sang ĐACN.
+
+| Mã | Phát hiện | Thấy ở | Đề xuất / cách xử lý |
+|---|---|---|---|
+| (a) | Gateway không kiểm dải DBC: chỉ đổi giá trị có tên trong `VAL_` (255 = SNA) sang chuỗi, giá trị ngoài dải gửi nguyên số (ga 220 → `110.0`, dải [0, 100] %; số 5 → `5`) | E7, buổi 4 | Gateway gửi `"SNA"` khi giá trị ngoài dải DBC, giống giá trị SNA. Không đổi `version` của gói (app đã xử lý `"SNA"`) |
+| (b) | `LockCmdCounter` = `cmd_seq % 15` lấy từ từng client; nhiều client gửi lệnh thì hai dãy số độc lập có thể trùng counter lần trước → ECU3 bỏ qua lệnh (đúng B-05) | E9, buổi 6 (script + app gửi xen nhau, 13 lệnh, không trùng lần nào) | **Hạn chế đã biết**; demo chỉ dùng 1 client. Sửa (gateway tự đánh số) cần hợp đồng gói v2 |
